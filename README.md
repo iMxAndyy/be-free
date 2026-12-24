@@ -18,7 +18,7 @@ Right-click one in your inventory and choose **Release**. These can be set free:
 Releasing something works just as it does without this plugin, and uses up the item.
 
 A butterfly or moth you catch without a jar is let go at once in the game, so it is set free as soon as you
-have finished catching it. It takes no notice of you until it has got a couple of tiles away.
+have finished catching it. It wanders off, and only takes fright if you come near it again.
 
 A letvek is also set free if you feed it a bucket of sap. Letveks set free in Vampyrium stay in Vampyrium.
 
@@ -102,7 +102,7 @@ Please report them on the [issues page](https://github.com/iMxAndyy/be-free/issu
 - That code was adapted by way of [Free Range Pets](https://github.com/MaikoMetsalu/free-range-pets) by maiko.
 - The list of doors, stairs and shortcuts comes from [Shortest Path](https://github.com/Skretzo/shortest-path) by
   Skretzo.
-- The names, and the way pictures are drawn, come from Golems Don't Die.
+- The way pictures are drawn, and the names, come from Golems Don't Die. Hjaldr contributed the names there.
 - Place names come from [Location Display](https://github.com/trinhc2/Location-Display) by trinhc2, by way of Golems
   Don't Die.
 

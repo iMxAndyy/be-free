@@ -125,8 +125,9 @@ public class ReleaseTrackerTest
 	{
 		assertEquals(Species.RUBY_HARVEST,
 			ReleaseTracker.caughtAndReleased("You catch and release the ruby harvest butterfly."));
-		assertEquals(Species.MOONLIGHT_MOTH, ReleaseTracker.caughtAndReleased("You catch and release the moonlight moth."));
-		assertEquals(Species.SUNLIGHT_MOTH, ReleaseTracker.caughtAndReleased("You catch and release the Sunlight Moth."));
+		assertEquals(Species.SUNLIGHT_MOTH, ReleaseTracker.caughtAndReleased("You release the sunlight moth."));
+		assertEquals(Species.MOONLIGHT_MOTH, ReleaseTracker.caughtAndReleased("You release the moonlight moth."));
+		assertNull(ReleaseTracker.caughtAndReleased("You release the salamander and it darts away."));
 		assertNull(ReleaseTracker.caughtAndReleased("You catch the ruby harvest butterfly."));
 		assertNull(ReleaseTracker.caughtAndReleased("You catch and release the swamp lizard."));
 	}

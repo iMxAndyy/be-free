@@ -374,6 +374,10 @@ public class BeFreePlugin extends Plugin
 			}
 			else
 			{
+				if (species.getKind() == Kind.BUTTERFLY)
+				{
+					catches.releasedFromJar(species, client.getTickCount());
+				}
 				setFree(species, playerTile());
 			}
 		}

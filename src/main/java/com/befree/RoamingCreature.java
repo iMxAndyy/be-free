@@ -90,7 +90,7 @@ class RoamingCreature
 	private static final int EDDY_CYCLES = 3;
 
 	/** How far one just let go gets before it takes notice of the player. */
-	private static final int CLEAR_TILES = 2;
+	private static final int CLEAR_TILES = 7;
 
 	/** How near the player comes before a scared creature runs. */
 	static final int SCARE_TILES = 5;
@@ -199,6 +199,9 @@ class RoamingCreature
 
 	/** Just let go by the player, whom it takes no notice of until it has got clear. */
 	private boolean gettingClear;
+
+	/** Where the player is, while it would rather wander somewhere away from them. */
+	private WorldPoint keepingFrom;
 
 	/** Until this tick the creature stands and looks at the player. */
 	private int watchUntil = Integer.MIN_VALUE;
@@ -637,13 +640,18 @@ class RoamingCreature
 		boolean playerHere = player != null && player.getPlane() == plane;
 		if (gettingClear)
 		{
-			if (playerHere && distanceTo(player) < CLEAR_TILES)
+			// Well beyond where it takes fright, so that only being approached again scares it.
+			if (playerHere && distanceTo(player) <= CLEAR_TILES)
 			{
+				keepingFrom = player;
 				return false;
 			}
 			gettingClear = false;
 		}
-		boolean shunsNet = species.getKind() == Kind.BUTTERFLY && context.isNetOut();
+		boolean butterfly = species.getKind() == Kind.BUTTERFLY;
+		boolean shunsNet = butterfly && context.isNetOut();
+		boolean shy = shunsNet || butterfly && temperament == Temperament.SCARED;
+		keepingFrom = shy && playerHere ? player : null;
 		boolean bolted = playerHere && (shunsNet || temperament == Temperament.SCARED) && fleeFrom(player, context);
 		if (fleeing)
 		{
@@ -659,7 +667,7 @@ class RoamingCreature
 		{
 			return inspectTrap(context);
 		}
-		if (temperament == Temperament.FRIENDLY && playerHere)
+		if (temperament == Temperament.FRIENDLY && playerHere && !shunsNet)
 		{
 			greet(player, context);
 		}
@@ -1008,7 +1016,8 @@ class RoamingCreature
 				tileX,
 				tileY,
 				// Only a preference: in a crowd, somewhere close to another is better than nowhere.
-				(x, y) -> !settleForCompany && context.nearAnotherCreature(x, y, plane, tileX, tileY)
+				(x, y) -> !settleForCompany
+					&& (context.nearAnotherCreature(x, y, plane, tileX, tileY) || leadsToPlayer(x, y))
 			), random)
 			: new ArrayDeque<>();
 		if (!found.isEmpty())
@@ -1037,6 +1046,29 @@ class RoamingCreature
 			return;
 		}
 		dwellCycles = restCycles();
+	}
+
+	/** Whether going there would end up near the player it is keeping from, or take it back past them. */
+	private boolean leadsToPlayer(int x, int y)
+	{
+		if (keepingFrom == null)
+		{
+			return false;
+		}
+		int fromX = fineX / TILE;
+		int fromY = fineY / TILE;
+		int steps = Math.max(1, WorldLayout.span(x - fromX, y - fromY));
+		// While still getting clear it starts out near them, so only where it ends up matters.
+		for (int step = gettingClear ? steps : 1; step <= steps; step++)
+		{
+			int atX = fromX + (x - fromX) * step / steps;
+			int atY = fromY + (y - fromY) * step / steps;
+			if (WorldLayout.span(atX - keepingFrom.getX(), atY - keepingFrom.getY()) <= CLEAR_TILES)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Heads for a transport out of a region it shares with other creatures. */

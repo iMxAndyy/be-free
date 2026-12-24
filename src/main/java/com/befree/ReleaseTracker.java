@@ -41,9 +41,9 @@ class ReleaseTracker
 {
 	private static final String DEPOSIT = "Deposit";
 
-	/** What the game says when a butterfly is caught with no jar to keep it in. */
+	/** What the game says when a butterfly is caught with no jar to keep it in. For moths it leaves out the catching. */
 	private static final Pattern CAUGHT_AND_RELEASED =
-		Pattern.compile("You catch and release the (.+?)(?: butterfly)?\\.", Pattern.CASE_INSENSITIVE);
+		Pattern.compile("You (?:catch and )?release the (.+?)(?: butterfly)?\\.", Pattern.CASE_INSENSITIVE);
 
 	/** How long after a click the item can still leave, in ticks. */
 	private static final int WAIT_TICKS = 10;

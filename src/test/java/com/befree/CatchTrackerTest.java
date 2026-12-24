@@ -67,4 +67,19 @@ public class CatchTrackerTest
 		assertTrue(there);
 		assertEquals(1, finished(12, false));
 	}
+
+	@Test
+	public void oneLetOutOfAJarIsNotAlsoACatch()
+	{
+		tracker.caught(Species.SUNLIGHT_MOTH, CatchTracker.UNKNOWN, 10);
+		tracker.releasedFromJar(Species.SUNLIGHT_MOTH, 10);
+		assertEquals("Said before the jar went", 0, finished(30, false));
+
+		tracker.releasedFromJar(Species.SUNLIGHT_MOTH, 40);
+		tracker.caught(Species.SUNLIGHT_MOTH, CatchTracker.UNKNOWN, 40);
+		assertEquals("Said after", 0, finished(60, false));
+
+		tracker.caught(Species.SUNLIGHT_MOTH, CatchTracker.UNKNOWN, 70);
+		assertEquals("A real catch later on", 1, finished(71, false));
+	}
 }

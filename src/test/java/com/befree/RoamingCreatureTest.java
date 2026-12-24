@@ -227,29 +227,49 @@ public class RoamingCreatureTest
 	}
 
 	@Test
-	public void aButterflyJustLetGoGetsClearBeforeItTakesFright()
+	public void aButterflyJustLetGoIsOnlyScaredWhenApproachedAgain()
 	{
 		world.context.setNetOut(true);
-		for (Temperament temperament : Temperament.values())
+		WorldPoint field = new WorldPoint(1265, 3718, 0);
+		int leftAlone = 0;
+		for (int seed = 0; seed < 40; seed++)
 		{
+			Temperament temperament = Temperament.values()[seed % Temperament.values().length];
 			world.context.setTick(0);
-			RoamingCreature butterfly = new RoamingCreature(42L, Species.RUBY_HARVEST, temperament, START, 0,
+			RoamingCreature butterfly = new RoamingCreature(seed * 31L + 1, Species.SUNLIGHT_MOTH, temperament, field, 0,
 				new LifeStory());
 			butterfly.setTier(CreatureTier.SCENE, world.context, world.planner);
 			butterfly.letGoGently();
-			int boltedAt = 0;
-			for (int tick = 1; tick < 100 && boltedAt == 0; tick++)
+			int tick = 1;
+			for (; tick < 100 && butterfly.currentTile().distanceTo2D(field) <= 7; tick++)
 			{
 				world.context.setSearchBudget(8);
-				live(butterfly, START, tick);
-				if (butterfly.isFleeing())
-				{
-					boltedAt = tick;
-					assertTrue(butterfly.currentTile().distanceTo2D(START) >= 2);
-				}
+				live(butterfly, field, tick);
+				assertFalse("Took fright " + butterfly.currentTile().distanceTo2D(field) + " tiles away",
+					butterfly.isFleeing());
 			}
-			assertTrue("Remembers the net in the end", boltedAt > 1);
+			assertTrue("Wanders away: " + butterfly.currentTile(), tick < 100);
+
+			boolean bolted = false;
+			for (int until = tick + 50; tick < until; tick++)
+			{
+				world.context.setSearchBudget(8);
+				live(butterfly, field, tick);
+				bolted |= butterfly.isFleeing();
+			}
+			leftAlone += bolted ? 0 : 1;
+			if (!bolted)
+			{
+				for (int until = tick + 10; tick < until && !butterfly.isFleeing(); tick++)
+				{
+					WorldPoint at = butterfly.currentTile();
+					world.context.setSearchBudget(8);
+					live(butterfly, new WorldPoint(at.getX() + 4, at.getY(), at.getPlane()), tick);
+				}
+				assertTrue("Approached again, from seed " + seed + " at " + butterfly.currentTile(), butterfly.isFleeing());
+			}
 		}
+		assertTrue("Seldom comes back by itself, even if friendly: " + leftAlone, leftAlone >= 38);
 	}
 
 	@Test

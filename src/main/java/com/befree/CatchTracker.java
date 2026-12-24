@@ -25,8 +25,10 @@
 package com.befree;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntPredicate;
 
 /**
@@ -50,13 +52,31 @@ class CatchTracker
 
 	private final List<Catch> catches = new ArrayList<>();
 
+	/** When one of each sort was last let out of a jar. */
+	private final Map<Species, Integer> fromJar = new EnumMap<>(Species.class);
+
 	void caught(Species species, int npcIndex, int tick)
 	{
+		Integer jarOpened = fromJar.get(species);
+		if (jarOpened != null && Math.abs(tick - jarOpened) <= 1)
+		{
+			return;
+		}
 		Catch one = new Catch();
 		one.species = species;
 		one.npcIndex = npcIndex;
 		one.tick = tick;
 		catches.add(one);
+	}
+
+	/**
+	 * The game may say the same of one let out of a jar, which is already free, so what it says then
+	 * is not a catch. It can say so before or after the jar is seen to go.
+	 */
+	void releasedFromJar(Species species, int tick)
+	{
+		fromJar.put(species, tick);
+		catches.removeIf(one -> one.species == species && Math.abs(tick - one.tick) <= 1);
 	}
 
 	/**
@@ -83,5 +103,6 @@ class CatchTracker
 	void clear()
 	{
 		catches.clear();
+		fromJar.clear();
 	}
 }
