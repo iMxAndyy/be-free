@@ -125,6 +125,11 @@ class RoamingCreature
 	@Getter
 	private final LifeStory story;
 
+	/** Null for one saved before they had names, until it is given one. */
+	@Getter
+	@Setter
+	private String name;
+
 	private final Random random;
 	private final TransportMemory transportMemory = new TransportMemory();
 

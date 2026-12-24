@@ -46,6 +46,7 @@ public class CreatureStoreTest
 		story.walked(77);
 		story.dodgedTrap();
 		RoamingCreature lizard = new RoamingCreature(42L, Species.SWAMP_LIZARD, Temperament.SCARED, tile, 512, story);
+		lizard.setName("Aggie");
 
 		List<CreatureStore.SavedCreature> saved =
 			store.deserialise(store.serialise(Collections.singletonList(lizard), Collections.emptyList()));
@@ -58,6 +59,7 @@ public class CreatureStoreTest
 		assertEquals(tile, back.currentTile());
 		assertEquals(512, back.getOrientation());
 		assertEquals(story, back.getStory());
+		assertEquals("Aggie", back.getName());
 	}
 
 	@Test
@@ -66,6 +68,7 @@ public class CreatureStoreTest
 		RoamingCreature back = store.revive(store.deserialise(
 			"[{\"id\":7,\"species\":\"SWAMP_LIZARD\",\"temperament\":\"SCARED\",\"x\":3537,\"y\":3449}]").get(0));
 		assertEquals(new LifeStory(), back.getStory());
+		assertNull("To be given one", back.getName());
 	}
 
 	@Test

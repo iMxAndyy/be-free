@@ -26,6 +26,7 @@ package com.befree;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
+import net.runelite.api.JagexColor;
 import net.runelite.api.gameval.AnimationID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
@@ -39,13 +40,19 @@ import net.runelite.api.gameval.NpcID;
 @AllArgsConstructor
 enum Species
 {
-	SWAMP_LIZARD("Swamp lizard", ItemID.GREEN_SALAMANDER, NpcID.SALAMANDER_GREEN, 100, false),
-	ORANGE_SALAMANDER("Orange salamander", ItemID.ORANGE_SALAMANDER, NpcID.SALAMANDER_ORANGE, 100, false),
-	RED_SALAMANDER("Red salamander", ItemID.RED_SALAMANDER, NpcID.SALAMANDER_RED, 100, false),
-	BLACK_SALAMANDER("Black salamander", ItemID.BLACK_SALAMANDER, NpcID.SALAMANDER_BLACK, 100, false),
-	TECU_SALAMANDER("Tecu salamander", ItemID.MOUNTAIN_SALAMANDER, NpcID.SALAMANDER_MOUNTAIN, 100, true),
+	SWAMP_LIZARD("Swamp lizard", ItemID.GREEN_SALAMANDER, NpcID.SALAMANDER_GREEN, 100, false,
+		5, 0, 10),
+	ORANGE_SALAMANDER("Orange salamander", ItemID.ORANGE_SALAMANDER, NpcID.SALAMANDER_ORANGE, 100, false,
+		3, 0, 6),
+	RED_SALAMANDER("Red salamander", ItemID.RED_SALAMANDER, NpcID.SALAMANDER_RED, 100, false,
+		-5, 0, 8),
+	BLACK_SALAMANDER("Black salamander", ItemID.BLACK_SALAMANDER, NpcID.SALAMANDER_BLACK, 100, false,
+		-14, 2, 14),
+	TECU_SALAMANDER("Tecu salamander", ItemID.MOUNTAIN_SALAMANDER, NpcID.SALAMANDER_MOUNTAIN, 100, true,
+		5, 0, 0),
 	/** There is no immature NPC, so it is the adult drawn smaller. */
-	IMMATURE_TECU_SALAMANDER("Immature tecu salamander", ItemID.IMMATURE_MOUNTAIN_SALAMANDER, NpcID.SALAMANDER_MOUNTAIN, 70, false);
+	IMMATURE_TECU_SALAMANDER("Immature tecu salamander", ItemID.IMMATURE_MOUNTAIN_SALAMANDER, NpcID.SALAMANDER_MOUNTAIN, 70, false,
+		5, 0, 0);
 
 	private static final Species[] ALL = values();
 
@@ -56,6 +63,14 @@ enum Species
 	/** The game asks "are you sure?" first, so the item can leave long after the click. */
 	private final boolean confirmedFirst;
 
+	/**
+	 * How far a free one's colour is from the game's, in the game's own hue, saturation and lightness:
+	 * enough to tell by, without being taken for another species.
+	 */
+	private final int hueShift;
+	private final int saturationShift;
+	private final int lightnessShift;
+
 	int getWalkAnimation()
 	{
 		return AnimationID.SALAMANDER_WALK;
@@ -64,6 +79,20 @@ enum Species
 	int getIdleAnimation()
 	{
 		return AnimationID.SALAMANDER_READY;
+	}
+
+	/** @return the colour a free one has where the game's own has this one */
+	short freeColour(short gameColour)
+	{
+		return JagexColor.packHSL(
+			JagexColor.unpackHue(gameColour) + hueShift,
+			clamp(JagexColor.unpackSaturation(gameColour) + saturationShift, JagexColor.SATURATION_MAX),
+			clamp(JagexColor.unpackLuminance(gameColour) + lightnessShift, JagexColor.LUMINANCE_MAX));
+	}
+
+	private static int clamp(int value, int most)
+	{
+		return Math.max(0, Math.min(most, value));
 	}
 
 	static Species forItem(int itemId)

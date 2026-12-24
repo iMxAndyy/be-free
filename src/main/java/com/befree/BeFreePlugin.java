@@ -27,8 +27,10 @@ package com.befree;
 
 import com.google.inject.Provides;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import javax.inject.Inject;
@@ -40,6 +42,7 @@ import net.runelite.api.GameState;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Model;
 import net.runelite.api.Player;
+import net.runelite.api.Point;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.BeforeRender;
@@ -59,6 +62,8 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.input.MouseManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -143,6 +148,12 @@ public class BeFreePlugin extends Plugin
 	private PlaceNames placeNames;
 
 	@Inject
+	private CreatureNames creatureNames;
+
+	@Inject
+	private MouseManager mouseManager;
+
+	@Inject
 	private TrapWatcher traps;
 
 	@Inject
@@ -155,7 +166,7 @@ public class BeFreePlugin extends Plugin
 	private CreatureOverlay creatureOverlay;
 
 	@Inject
-	private InfoOverlay infoOverlay;
+	private InfoWindow infoWindow;
 
 	/** Oldest first. */
 	@Getter(AccessLevel.PACKAGE)
@@ -232,6 +243,7 @@ public class BeFreePlugin extends Plugin
 		worldMesh.load();
 		transportNetwork.load();
 		placeNames.load();
+		creatureNames.load();
 		worldMesh.admitTransportEnds(transportNetwork.all());
 		worldMesh.linkSpaces(WaysBack.MAINLAND_X, WaysBack.MAINLAND_Y, 0);
 		log.debug("Maps loaded in {} ms", System.currentTimeMillis() - started);
@@ -258,7 +270,9 @@ public class BeFreePlugin extends Plugin
 			traps.scan(view.getScene());
 		}
 		overlayManager.add(creatureOverlay);
-		overlayManager.add(infoOverlay);
+		overlayManager.add(infoWindow);
+		infoWindow.restorePlace();
+		mouseManager.registerMouseListener(infoWindow.getMouse());
 		loadAccount();
 	}
 
@@ -272,7 +286,8 @@ public class BeFreePlugin extends Plugin
 		clearCreatures();
 		running = false;
 		overlayManager.remove(creatureOverlay);
-		overlayManager.remove(infoOverlay);
+		mouseManager.unregisterMouseListener(infoWindow.getMouse());
+		overlayManager.remove(infoWindow);
 		traps.clear();
 		releases.clear();
 		occupancy.clear();
@@ -374,6 +389,7 @@ public class BeFreePlugin extends Plugin
 		story.setReleasedPlane(tile.getPlane());
 		RoamingCreature creature = new RoamingCreature(
 			random.nextLong(), species, Temperament.pick(random), tile, player.getCurrentOrientation(), story);
+		creature.setName(pickName());
 		creatures.add(creature);
 		saveAt = client.getTickCount() + SAVE_SOON_TICKS;
 		log.debug("Released {} {}, {}, at {}; {} now free",
@@ -523,9 +539,24 @@ public class BeFreePlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onConfigChanged(ConfigChanged event)
+	{
+		if (BeFreeConfig.GROUP.equals(event.getGroup()) && "ownColours".equals(event.getKey()))
+		{
+			clientThread.invokeLater(() ->
+			{
+				// They are drawn afresh, in the other colours, on the next frame.
+				modelFactory.clear();
+				creatures.forEach(this::detachRenderer);
+			});
+		}
+	}
+
+	@Subscribe
 	public void onPostMenuSort(PostMenuSort event)
 	{
-		if (running && !creatures.isEmpty())
+		Point mouse = client.getMouseCanvasPosition();
+		if (running && !creatures.isEmpty() && !infoWindow.covers(mouse.getX(), mouse.getY()))
 		{
 			creatureMenu.addEntries(creatures, selected, config.leftClickInfo(),
 				creature -> select(creature == selected ? null : creature));
@@ -536,6 +567,8 @@ public class BeFreePlugin extends Plugin
 	void select(RoamingCreature creature)
 	{
 		selected = creature;
+		infoWindow.setPicture(creature == null || creature.getRenderer() == null ? null
+			: CreaturePortrait.draw(creature.getRenderer().getModel(), InfoWindow.PICTURE_WIDTH, InfoWindow.PICTURE_HEIGHT));
 		updateInfo();
 	}
 
@@ -548,11 +581,11 @@ public class BeFreePlugin extends Plugin
 		}
 		if (selected == null)
 		{
-			infoOverlay.hide();
+			infoWindow.hide();
 		}
 		else
 		{
-			infoOverlay.show(selected.getSpecies().getName(),
+			infoWindow.show(selected.getName(),
 				Biography.of(selected, placeNames, System.currentTimeMillis()));
 		}
 	}
@@ -744,6 +777,16 @@ public class BeFreePlugin extends Plugin
 		}
 	}
 
+	private String pickName()
+	{
+		Set<String> taken = new HashSet<>();
+		for (RoamingCreature creature : creatures)
+		{
+			taken.add(creature.getName());
+		}
+		return creatureNames.pick(random, taken);
+	}
+
 	private void loadAccount()
 	{
 		if (client.getGameState() != GameState.LOGGED_IN)
@@ -770,6 +813,15 @@ public class BeFreePlugin extends Plugin
 			}
 			creature.relocate(planner.snapToMesh(creature.currentTile()));
 			creatures.add(creature);
+		}
+		// Those saved before there were names. After the rest, so that none takes another's.
+		for (RoamingCreature creature : creatures)
+		{
+			if (creature.getName() == null)
+			{
+				creature.setName(pickName());
+				saveAt = client.getTickCount() + SAVE_SOON_TICKS;
+			}
 		}
 		census.recount(creatures);
 		log.debug("Loaded {} creatures, and {} of a kind this version does not know",

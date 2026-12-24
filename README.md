@@ -24,22 +24,27 @@ Each of your game accounts has its own creatures. They are saved, and are still 
 
 ## Telling them apart
 
-Creatures you have set free have a green outline, so you can tell them from the game's own lizards. Outlined ones can't
-be caught in traps. You can change the colour, use a "Free" label instead of the outline, or turn the marks off.
+Creatures you have set free can't be caught in traps. You can tell them from the game's own lizards in two ways:
+
+- **Colour:** each kind is a slightly different shade from the game's.
+- **Name:** each one is given a random name when you release it, shown above its head.
+
+You can turn either of these off.
 
 ## Finding out about one
 
-Right-click a free creature and choose **Info**, or just left-click it if there is nothing else to click there. A panel
-shows:
+Right-click a free creature and choose **Info**, or just left-click it if there is nothing else to click there. A window
+opens with its picture and its life so far:
 
-- its temperament
+- what type it is, and its temperament
 - how long it has been free, and where you released it
 - how far it has walked, and how many doors, stairs and other obstacles it has crossed
 - how many traps it has dodged
 - how often it has run from you, if it is scared, or visited you, if it is friendly
 
-The panel keeps itself up to date. It closes when the creature leaves your surroundings, or you can close it by choosing
-**Close info** on the creature, or by holding Shift, right-clicking the panel and choosing **Close**.
+The creature has a white outline while its window is open. Drag the window to move it; it remembers where you left it.
+Close it with the cross in the corner, or by choosing **Close info** on the creature. It also closes when the creature
+leaves your surroundings.
 
 ## Traps
 
@@ -59,8 +64,9 @@ Each creature has a temperament, chosen at random when you release it and kept f
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Maximum creatures | 50 | How many can be free at once, from 1 to 200. At the limit, releasing another makes the oldest leave. |
-| Mark free creatures | Outline | How to tell them from the game's own: Outline, Label, Outline and label, or None. |
-| Marker colour | Green | The colour of the outline and label. |
+| Different colours | On | Free creatures are a slightly different colour from the game's own. |
+| Show names | On | Shows each free creature's name above its head. |
+| Name colour | Yellow | The colour of the names. |
 | Left-click for info | On | Left-clicking a free creature shows its info, where there is nothing else to click. Right-clicking always offers it. |
 | Trap noises | On | Creatures squeak when they recognise a trap. The game's area sound volume sets how loud. |
 
@@ -80,6 +86,7 @@ Please report them on the [issues page](https://github.com/iMxAndyy/be-free/issu
 - That code was adapted by way of [Free Range Pets](https://github.com/MaikoMetsalu/free-range-pets) by maiko.
 - The list of doors, stairs and shortcuts comes from [Shortest Path](https://github.com/Skretzo/shortest-path) by
   Skretzo.
+- The names, and the way pictures are drawn, come from Golems Don't Die.
 - Place names come from [Location Display](https://github.com/trinhc2/Location-Display) by trinhc2, by way of Golems
   Don't Die.
 

@@ -25,7 +25,6 @@
 package com.befree;
 
 import java.awt.Polygon;
-import java.util.Locale;
 import java.util.function.Consumer;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -85,7 +84,7 @@ class CreatureMenu
 			// Never in the way of anything the game offers here, such as a trap or a real lizard.
 			menu.createMenuEntry(leftClick && nothingElse ? TOP : BOTTOM)
 				.setOption(creature == selected ? "Close info" : "Info")
-				.setTarget(TARGET_COLOUR + "Free " + creature.getSpecies().getName().toLowerCase(Locale.ENGLISH) + "</col>")
+				.setTarget(TARGET_COLOUR + creature.getName() + "</col>")
 				.setType(MenuAction.RUNELITE)
 				.onClick(e -> onInfo.accept(creature));
 		}

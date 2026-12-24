@@ -68,6 +68,7 @@ class CreatureStore
 		private int plane;
 		private int orientation;
 		private LifeStory story;
+		private String name;
 	}
 
 	/** @param unknown saved creatures this version could not read, written back as they were */
@@ -85,7 +86,8 @@ class CreatureStore
 				tile.getY(),
 				tile.getPlane(),
 				creature.getOrientation(),
-				creature.getStory()
+				creature.getStory(),
+				creature.getName()
 			));
 		}
 		saved.addAll(unknown);
@@ -128,7 +130,7 @@ class CreatureStore
 		{
 			return null;
 		}
-		return new RoamingCreature(
+		RoamingCreature creature = new RoamingCreature(
 			saved.getId(),
 			species,
 			Temperament.forName(saved.getTemperament()),
@@ -136,5 +138,7 @@ class CreatureStore
 			saved.getOrientation(),
 			saved.getStory() == null ? new LifeStory() : saved.getStory()
 		);
+		creature.setName(saved.getName());
+		return creature;
 	}
 }

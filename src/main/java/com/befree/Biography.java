@@ -45,6 +45,7 @@ final class Biography
 		LifeStory story = creature.getStory();
 		boolean noted = story.getReleasedAt() > 0;
 		Map<String, String> facts = new LinkedHashMap<>();
+		facts.put("Type", creature.getSpecies().getName());
 		facts.put("Temperament", creature.getTemperament().getLabel());
 		facts.put("Free for", noted ? age(now - story.getReleasedAt()) : UNKNOWN);
 		facts.put("Released", noted ? places.describe(

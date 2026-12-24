@@ -39,6 +39,9 @@ public interface BeFreeConfig extends Config
 	/** Where each game account's creatures are saved. Not a setting, so it has no item below. */
 	String CREATURES_KEY = "creatures";
 
+	/** Where the info window was last left. Not a setting either. */
+	String WINDOW_PLACE_KEY = "infoWindowPlace";
+
 	@Range(min = 1, max = 200)
 	@ConfigItem(
 		keyName = "maximumCreatures",
@@ -51,24 +54,34 @@ public interface BeFreeConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "marker",
-		name = "Mark free creatures",
-		description = "How to tell the creatures you set free from the game's own, which can be caught"
+		keyName = "ownColours",
+		name = "Different colours",
+		description = "Free creatures are a slightly different colour from the game's own, which can be caught"
 	)
-	default MarkerStyle marker()
+	default boolean ownColours()
 	{
-		return MarkerStyle.OUTLINE;
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showNames",
+		name = "Show names",
+		description = "Shows each free creature's name above its head"
+	)
+	default boolean showNames()
+	{
+		return true;
 	}
 
 	@Alpha
 	@ConfigItem(
-		keyName = "markerColour",
-		name = "Marker colour",
-		description = "The colour of the outline and label"
+		keyName = "nameColour",
+		name = "Name colour",
+		description = "The colour of the names"
 	)
-	default Color markerColour()
+	default Color nameColour()
 	{
-		return new Color(0x4C, 0xE0, 0x7A);
+		return new Color(0xFF, 0xE7, 0x00);
 	}
 
 	@ConfigItem(

@@ -55,6 +55,9 @@ class CreatureModelFactory
 	@Inject
 	private Client client;
 
+	@Inject
+	private BeFreeConfig config;
+
 	private final Map<Species, Model> models = new EnumMap<>(Species.class);
 	private final Map<Integer, Animation> animations = new HashMap<>();
 
@@ -130,6 +133,15 @@ class CreatureModelFactory
 				for (int i = 0; i < Math.min(from.length, to.length); i++)
 				{
 					merged.recolor(from[i], to[i]);
+				}
+			}
+
+			if (config.ownColours())
+			{
+				short[] colours = merged.getFaceColors();
+				for (int i = 0; i < colours.length; i++)
+				{
+					colours[i] = species.freeColour(colours[i]);
 				}
 			}
 

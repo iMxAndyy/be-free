@@ -24,26 +24,35 @@
  */
 package com.befree;
 
-import lombok.AllArgsConstructor;
-import lombok.Getter;
+import net.runelite.api.JagexColor;
+import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 
-/** How free creatures are told apart from the game's own. */
-@Getter
-@AllArgsConstructor
-public enum MarkerStyle
+public class SpeciesTest
 {
-	OUTLINE("Outline", true, false),
-	LABEL("Label", false, true),
-	BOTH("Outline and label", true, true),
-	NONE("None", false, false);
-
-	private final String name;
-	private final boolean outlined;
-	private final boolean labelled;
-
-	@Override
-	public String toString()
+	@Test
+	public void freeOnesAreNeverTheGamesColour()
 	{
-		return name;
+		for (Species species : Species.values())
+		{
+			for (int colour = 0; colour < 0x10000; colour++)
+			{
+				if (JagexColor.unpackLuminance((short) colour) < 100)
+				{
+					assertNotEquals((short) colour, species.freeColour((short) colour));
+				}
+			}
+		}
+	}
+
+	@Test
+	public void coloursStayWithinWhatTheGameHas()
+	{
+		short lightest = JagexColor.packHSL(63, JagexColor.SATURATION_MAX, JagexColor.LUMINANCE_MAX);
+		short free = Species.SWAMP_LIZARD.freeColour(lightest);
+		assertEquals("Hues go round", 4, JagexColor.unpackHue(free));
+		assertEquals(JagexColor.SATURATION_MAX, JagexColor.unpackSaturation(free));
+		assertEquals(JagexColor.LUMINANCE_MAX, JagexColor.unpackLuminance(free));
 	}
 }

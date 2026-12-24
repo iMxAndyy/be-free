@@ -39,11 +39,10 @@ import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.OverlayUtil;
 import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 
-/** Marks free creatures in the world, and shows the noise one makes at a trap. */
+/** Names free creatures, outlines the one being looked at, and shows the noise one makes at a trap. */
 @Singleton
 class CreatureOverlay extends Overlay
 {
-	private static final String LABEL = "Free";
 	private static final String NOISE = "Hsss!";
 	private static final Color SELECTED = Color.WHITE;
 	private static final int OUTLINE_WIDTH = 2;
@@ -69,8 +68,8 @@ class CreatureOverlay extends Overlay
 	@Override
 	public Dimension render(Graphics2D graphics)
 	{
-		MarkerStyle style = config.marker();
-		Color colour = config.markerColour();
+		boolean showNames = config.showNames();
+		Color nameColour = config.nameColour();
 		int tick = client.getTickCount();
 		for (RoamingCreature creature : plugin.getCreatures())
 		{
@@ -79,18 +78,17 @@ class CreatureOverlay extends Overlay
 			{
 				continue;
 			}
-			boolean selected = creature == plugin.getSelected();
-			if (selected || style.isOutlined())
+			if (creature == plugin.getSelected())
 			{
-				outlines.drawOutline(renderer, OUTLINE_WIDTH, selected ? SELECTED : colour, OUTLINE_FEATHER);
+				outlines.drawOutline(renderer, OUTLINE_WIDTH, SELECTED, OUTLINE_FEATHER);
 			}
 			if (creature.isMakingNoise(tick))
 			{
 				drawAbove(graphics, renderer, NOISE, Color.YELLOW);
 			}
-			else if (style.isLabelled())
+			else if (showNames)
 			{
-				drawAbove(graphics, renderer, LABEL, colour);
+				drawAbove(graphics, renderer, creature.getName(), nameColour);
 			}
 		}
 		return null;
