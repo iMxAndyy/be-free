@@ -184,11 +184,6 @@ class WorldMesh
 		}
 	}
 
-	boolean holdsAnySquare()
-	{
-		return !regions.isEmpty() || !packed.isEmpty();
-	}
-
 	boolean north(int x, int y, int plane)
 	{
 		return flag(x, y, plane, FLAG_NORTH);

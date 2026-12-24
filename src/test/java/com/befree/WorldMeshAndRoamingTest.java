@@ -88,7 +88,7 @@ public class WorldMeshAndRoamingTest
 	{
 		WorldHarness world = WorldHarness.create();
 
-		assertTrue("WorldMesh should load bundled regions", world.mesh.holdsAnySquare());
+		assertTrue("WorldMesh should load bundled regions", world.mesh.isWalkable(WaysBack.MAINLAND_X, WaysBack.MAINLAND_Y, 0));
 		assertTrue("Lumbridge courtyard should be land-walkable", world.mesh.isLandWalkable(3222, 3218, 0));
 		assertTrue("TransportNetwork should load thousands of transports", world.transports.size() > 5000);
 	}
