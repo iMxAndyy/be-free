@@ -1,0 +1,158 @@
+/*
+ * Copyright (c) 2026, iMxAndyy
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ *    list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ * ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.befree;
+
+import java.util.Deque;
+import net.runelite.api.coords.WorldPoint;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
+
+public class RoamingCreatureTest
+{
+	/** Open ground outside Lumbridge castle. */
+	private static final WorldPoint START = new WorldPoint(3222, 3218, 0);
+	private static final int CYCLES_PER_TICK = 30;
+
+	private static WorldMeshAndRoamingTest.WorldHarness world;
+
+	@BeforeClass
+	public static void loadWorld() throws Exception
+	{
+		world = WorldMeshAndRoamingTest.WorldHarness.create();
+	}
+
+	private static RoamingCreature inView(Temperament temperament)
+	{
+		world.context.setTick(0);
+		RoamingCreature creature = new RoamingCreature(42L, Species.SWAMP_LIZARD, temperament, START, 0);
+		creature.setTier(CreatureTier.SCENE, world.context, world.planner);
+		return creature;
+	}
+
+	private static void live(RoamingCreature creature, WorldPoint player, int tick)
+	{
+		world.context.setTick(tick);
+		creature.react(player, world.context);
+		creature.advanceLocal(CYCLES_PER_TICK, world.context);
+	}
+
+	@Test
+	public void wandersOffScreen()
+	{
+		RoamingCreature creature = new RoamingCreature(42L, Species.SWAMP_LIZARD, Temperament.INDIFFERENT, START, 0);
+		for (int tick = 0; tick < 400; tick += 5)
+		{
+			world.context.setTick(tick);
+			creature.advanceFar(world.context, world.planner);
+		}
+		WorldPoint end = creature.currentTile();
+		assertNotEquals(START, end);
+		assertFalse(world.mesh.isWater(end.getX(), end.getY(), end.getPlane()));
+	}
+
+	@Test
+	public void scaredRunsFromThePlayerAtDoublePace()
+	{
+		RoamingCreature creature = inView(Temperament.SCARED);
+		WorldPoint player = new WorldPoint(3224, 3218, 0);
+		live(creature, player, 1);
+		assertTrue(creature.isFleeing());
+		live(creature, player, 2);
+		assertEquals("Two tiles a tick", 4, creature.currentTile().distanceTo2D(START));
+		for (int tick = 3; tick < 8; tick++)
+		{
+			live(creature, player, tick);
+		}
+		assertTrue(creature.currentTile().distanceTo2D(player) > RoamingCreature.SCARE_TILES);
+	}
+
+	@Test
+	public void scaredRunsWhenReleasedAtThePlayersFeet()
+	{
+		RoamingCreature creature = inView(Temperament.SCARED);
+		for (int tick = 1; tick < 8; tick++)
+		{
+			live(creature, START, tick);
+		}
+		assertTrue(creature.currentTile().distanceTo2D(START) > RoamingCreature.SCARE_TILES);
+	}
+
+	@Test
+	public void scaredIgnoresAPlayerFarOffOrOnAnotherFloor()
+	{
+		RoamingCreature creature = inView(Temperament.SCARED);
+		live(creature, new WorldPoint(3222 + RoamingCreature.SCARE_TILES + 1, 3218, 0), 1);
+		assertFalse(creature.isFleeing());
+		live(creature, new WorldPoint(3223, 3218, 1), 2);
+		assertFalse(creature.isFleeing());
+	}
+
+	@Test
+	public void fleeingNeverPassesBesideThePlayer()
+	{
+		Deque<int[]> escape = world.pathfinder.fleePath(3222, 3218, 0, 3224, 3218);
+		assertFalse(escape.isEmpty());
+		for (int[] tile : escape)
+		{
+			assertTrue(WorldLayout.span(tile[0] - 3224, tile[1] - 3218) > 1);
+		}
+	}
+
+	@Test
+	public void friendlyComesOverAndLaterLeaves()
+	{
+		RoamingCreature creature = inView(Temperament.FRIENDLY);
+		WorldPoint player = new WorldPoint(3222, 3224, 0);
+		boolean cameOver = false;
+		boolean left = false;
+		for (int tick = 1; tick < 600; tick++)
+		{
+			live(creature, player, tick);
+			assertFalse(creature.isFleeing());
+			int distance = creature.currentTile().distanceTo2D(player);
+			cameOver |= distance <= 2;
+			left |= cameOver && distance > RoamingCreature.NOTICE_TILES;
+		}
+		assertTrue("Came over", cameOver);
+		assertTrue("Did not stay for ever", left);
+	}
+
+	@Test
+	public void indifferentTakesNoNotice()
+	{
+		RoamingCreature noticed = inView(Temperament.INDIFFERENT);
+		RoamingCreature alone = inView(Temperament.INDIFFERENT);
+		for (int tick = 1; tick < 100; tick++)
+		{
+			live(noticed, START, tick);
+			alone.advanceLocal(CYCLES_PER_TICK, world.context);
+		}
+		assertEquals(alone.currentTile(), noticed.currentTile());
+	}
+}

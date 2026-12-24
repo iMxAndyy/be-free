@@ -1,0 +1,693 @@
+/*
+ * Copyright (c) 2026, iMxAndyy
+ * Copyright (c) 2026, maiko
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice, this
+ *    list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ * ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+package com.befree;
+
+import com.google.inject.Provides;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ScheduledExecutorService;
+import javax.inject.Inject;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.Model;
+import net.runelite.api.Player;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.BeforeRender;
+import net.runelite.api.events.GameObjectDespawned;
+import net.runelite.api.events.GameObjectSpawned;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.WallObjectDespawned;
+import net.runelite.api.events.WallObjectSpawned;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ProfileChanged;
+import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDescriptor;
+
+/**
+ * Gives the lizards and salamanders the player releases a life of their own: each one stays in the
+ * world, wandering all over it, whether or not anyone is there to see.
+ *
+ * <p>Everything here runs on the client thread, apart from {@link #startUp}, {@link #shutDown} and
+ * loading the bundled maps.
+ */
+@Slf4j
+@PluginDescriptor(
+	name = "Be Free",
+	description = "Lizards and salamanders you release stay in the world and roam free",
+	tags = {"hunter", "lizard", "salamander", "release", "roam", "cosmetic", "npc"}
+)
+public class BeFreePlugin extends Plugin
+{
+	private static final int SAVE_INTERVAL_TICKS = 200;
+	private static final int SAVE_SOON_TICKS = 2;
+	private static final int CENSUS_REFRESH_TICKS = 10;
+	private static final int FAR_CHECK_INTERVAL_TICKS = 5;
+	private static final int NEAR_DISTANCE_TILES = 128;
+
+	/** Off-screen legs planned per tick: many going out of view at once must not all plan in one frame. */
+	private static final int FAR_PLANS_PER_TICK = 6;
+
+	/** Path search cost allowed per frame, and per tick for friendly and stuck creatures. */
+	private static final int SEARCH_BUDGET_PER_FRAME = 8;
+	private static final int SEARCH_BUDGET_PER_TICK = 8;
+
+	/** A longer gap than this between frames, in client cycles, is a pause and not time to make up. */
+	private static final int MOST_ELAPSED_CYCLES = 200;
+
+	@Inject
+	private Client client;
+
+	@Inject
+	private ClientThread clientThread;
+
+	@Inject
+	private ScheduledExecutorService executor;
+
+	@Inject
+	private ConfigManager configManager;
+
+	@Inject
+	private BeFreeConfig config;
+
+	@Inject
+	private CreatureModelFactory modelFactory;
+
+	@Inject
+	private WorldMesh worldMesh;
+
+	@Inject
+	private LiveCollisionMap collisionMap;
+
+	@Inject
+	private TransportNetwork transportNetwork;
+
+	@Inject
+	private PlayerAbilities abilities;
+
+	@Inject
+	private CreatureCensus census;
+
+	@Inject
+	private CreaturePathfinder pathfinder;
+
+	@Inject
+	private RoamPlanner planner;
+
+	@Inject
+	private CreatureStore store;
+
+	/** Oldest first. */
+	private final List<RoamingCreature> creatures = new ArrayList<>();
+
+	/** Saved by a newer version than this one: kept, so that going back to it brings them back. */
+	private final List<CreatureStore.SavedCreature> unknownCreatures = new ArrayList<>();
+
+	private final ReleaseTracker releases = new ReleaseTracker();
+	private final TileMap occupancy = new TileMap(64);
+	private final Random random = new Random();
+
+	private RoamContext roamContext;
+
+	/** Loads the bundled maps the first time the plugin is turned on; they are kept after that. */
+	private CompletableFuture<Void> mapsLoading;
+
+	/** Whether the player has the plugin turned on. */
+	private volatile boolean enabled;
+
+	/** Whether it is ready to work: turned on, with the maps loaded. Client thread only. */
+	private boolean running;
+
+	/** The game account the creatures belong to, or null when none are loaded. */
+	private String account;
+
+	private int lastGameCycle = -1;
+	private int lastTick = -1;
+	private int saveAt = -1;
+	private int ticksSinceSave;
+	private int ticksSinceCensus;
+
+	@Provides
+	BeFreeConfig provideConfig(ConfigManager configManager)
+	{
+		return configManager.getConfig(BeFreeConfig.class);
+	}
+
+	@Override
+	protected void startUp()
+	{
+		enabled = true;
+		if (mapsLoading == null || mapsLoading.isCompletedExceptionally())
+		{
+			mapsLoading = CompletableFuture.runAsync(this::loadMaps, executor);
+		}
+		mapsLoading.whenComplete((done, problem) ->
+		{
+			if (problem != null)
+			{
+				log.warn("Could not load the maps creatures walk by", problem);
+				return;
+			}
+			clientThread.invokeLater(this::begin);
+		});
+	}
+
+	@Override
+	protected void shutDown()
+	{
+		enabled = false;
+		// Later, like begin(), so that turning it off and on again keeps the two in order.
+		clientThread.invokeLater(this::end);
+	}
+
+	private void loadMaps()
+	{
+		long started = System.currentTimeMillis();
+		worldMesh.load();
+		transportNetwork.load();
+		worldMesh.admitTransportEnds(transportNetwork.all());
+		worldMesh.linkSpaces(WaysBack.MAINLAND_X, WaysBack.MAINLAND_Y, 0);
+		log.debug("Maps loaded in {} ms", System.currentTimeMillis() - started);
+	}
+
+	private void begin()
+	{
+		if (!enabled || running)
+		{
+			return;
+		}
+		running = true;
+		roamContext = new RoamContext(collisionMap, pathfinder, transportNetwork, abilities);
+		roamContext.setCensus(census);
+		roamContext.setPlanner(planner);
+		roamContext.setOccupancy(occupancy);
+		lastGameCycle = -1;
+		lastTick = -1;
+		collisionMap.sceneChanged();
+		loadAccount();
+	}
+
+	private void end()
+	{
+		if (!running)
+		{
+			return;
+		}
+		saveCreatures();
+		clearCreatures();
+		running = false;
+		releases.clear();
+		occupancy.clear();
+		collisionMap.clear();
+		modelFactory.clear();
+		abilities.forgetQuests();
+		planner.forgetWaysBack();
+	}
+
+	@Subscribe
+	public void onProfileChanged(ProfileChanged event)
+	{
+		clientThread.invokeLater(() ->
+		{
+			if (running)
+			{
+				// The settings are already the new profile's: saving now would put these creatures in it.
+				clearCreatures();
+				loadAccount();
+			}
+		});
+	}
+
+	@Subscribe
+	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
+	{
+		clientThread.invokeLater(() ->
+		{
+			if (running)
+			{
+				abilities.forgetQuests();
+				planner.forgetWaysBack();
+				loadAccount();
+			}
+		});
+	}
+
+	@Subscribe
+	public void onMenuOptionClicked(MenuOptionClicked event)
+	{
+		if (running)
+		{
+			releases.clicked(event.getMenuOption(), event.getItemId(), this::countHeld, client.getTickCount());
+		}
+	}
+
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged event)
+	{
+		if (!running || event.getContainerId() != InventoryID.INV)
+		{
+			return;
+		}
+		for (Species species : releases.inventoryChanged(event.getItemContainer()::count, client.getTickCount()))
+		{
+			setFree(species);
+		}
+	}
+
+	private int countHeld(int itemId)
+	{
+		ItemContainer inventory = client.getItemContainer(InventoryID.INV);
+		return inventory == null ? 0 : inventory.count(itemId);
+	}
+
+	private void setFree(Species species)
+	{
+		loadAccount();
+		Player player = client.getLocalPlayer();
+		if (account == null || player == null)
+		{
+			log.debug("{} was released with nobody logged in", species);
+			return;
+		}
+
+		while (creatures.size() >= config.maximumCreatures())
+		{
+			RoamingCreature oldest = creatures.remove(0);
+			detachRenderer(oldest);
+			log.debug("The oldest creature, {} {}, left to make room", oldest.getSpecies(), oldest.getId());
+		}
+
+		WorldPoint here = playerTile();
+		WorldPoint tile = here == null ? null : planner.snapToMesh(here);
+		if (tile == null || !planner.isSafe(tile.getX(), tile.getY(), tile.getPlane()))
+		{
+			// In a house or at sea, say: that is not a place in the world, so it starts out in one.
+			census.recount(creatures);
+			tile = planner.pickScatterTile(here, census, random);
+		}
+		RoamingCreature creature = new RoamingCreature(
+			random.nextLong(), species, Temperament.pick(random), tile, player.getCurrentOrientation());
+		creatures.add(creature);
+		saveAt = client.getTickCount() + SAVE_SOON_TICKS;
+		log.debug("Released {} {}, {}, at {}; {} now free",
+			species, creature.getId(), creature.getTemperament(), tile, creatures.size());
+	}
+
+	@Subscribe
+	public void onGameObjectSpawned(GameObjectSpawned event)
+	{
+		collisionMap.passabilityChanged(event.getTile().getWorldLocation());
+	}
+
+	@Subscribe
+	public void onGameObjectDespawned(GameObjectDespawned event)
+	{
+		collisionMap.passabilityChanged(event.getTile().getWorldLocation());
+	}
+
+	@Subscribe
+	public void onWallObjectSpawned(WallObjectSpawned event)
+	{
+		collisionMap.passabilityChanged(event.getTile().getWorldLocation());
+	}
+
+	@Subscribe
+	public void onWallObjectDespawned(WallObjectDespawned event)
+	{
+		collisionMap.passabilityChanged(event.getTile().getWorldLocation());
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged event)
+	{
+		if (!running)
+		{
+			return;
+		}
+		switch (event.getGameState())
+		{
+			case LOADING:
+				detachAllRenderers();
+				lastGameCycle = -1;
+				break;
+			case LOGGED_IN:
+				collisionMap.sceneChanged();
+				loadAccount();
+				break;
+			case LOGIN_SCREEN:
+			case HOPPING:
+				saveCreatures();
+				detachAllRenderers();
+				releases.clear();
+				abilities.forgetQuests();
+				planner.forgetWaysBack();
+				lastGameCycle = -1;
+				break;
+			default:
+				break;
+		}
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		if (!running || client.getGameState() != GameState.LOGGED_IN)
+		{
+			return;
+		}
+		loadAccount();
+
+		collisionMap.harvestLoadedRegions();
+		int[] fresh = collisionMap.takeFreshRegions();
+		if (fresh.length > 0 && worldMesh.joinWhereWalked(collisionMap, fresh) > 0)
+		{
+			worldMesh.linkSpaces(WaysBack.MAINLAND_X, WaysBack.MAINLAND_Y, 0);
+		}
+
+		int tick = client.getTickCount();
+		if (tick < lastTick)
+		{
+			// The tick counter started again: everything stamped by tick would never expire.
+			for (RoamingCreature creature : creatures)
+			{
+				creature.timelineReset();
+			}
+			roamContext.timelineReset();
+			releases.clear();
+			if (saveAt >= 0)
+			{
+				saveAt = tick;
+			}
+		}
+		lastTick = tick;
+		roamContext.setTick(tick);
+		roamContext.setSearchBudget(SEARCH_BUDGET_PER_TICK);
+
+		if (++ticksSinceCensus >= CENSUS_REFRESH_TICKS)
+		{
+			ticksSinceCensus = 0;
+			census.recount(creatures);
+		}
+
+		int plansLeft = FAR_PLANS_PER_TICK;
+		WorldPoint player = playerTile();
+		for (RoamingCreature creature : creatures)
+		{
+			if (creature.getTier() == CreatureTier.FAR && creature.farCheckDue(tick)
+				&& (!creature.needsFarPlan(tick) || plansLeft > 0))
+			{
+				if (creature.advanceFar(roamContext, planner))
+				{
+					plansLeft--;
+				}
+				creature.scheduleFarCheck(tick, FAR_CHECK_INTERVAL_TICKS);
+			}
+
+			plansLeft = rescueIfStuck(creature, tick, plansLeft);
+
+			if (player != null)
+			{
+				creature.react(player, roamContext);
+			}
+		}
+
+		if ((saveAt >= 0 && tick >= saveAt) || ++ticksSinceSave >= SAVE_INTERVAL_TICKS)
+		{
+			saveCreatures();
+		}
+	}
+
+	/**
+	 * Moves a creature that has stopped getting anywhere. One in view somewhere it could not have
+	 * walked to is put right at once; otherwise the cheap fixes come first (spin, back out, re-plan)
+	 * and only then is it carried to the nearest walkable tile, with a fresh start elsewhere as the
+	 * last resort.
+	 *
+	 * @return the off-screen plans left this tick
+	 */
+	private int rescueIfStuck(RoamingCreature creature, int tick, int plansLeft)
+	{
+		if (creature.inTransition())
+		{
+			return plansLeft;
+		}
+		WorldPoint at = creature.currentTile();
+		boolean onOrigin = transportNetwork.hasOrigin(at.getX(), at.getY());
+
+		if (creature.getTier() != CreatureTier.FAR && !onOrigin
+			&& !collisionMap.isKnownWalkable(at.getX(), at.getY(), at.getPlane()))
+		{
+			WorldPoint safe = planner.snapToMesh(at);
+			if (!safe.equals(at))
+			{
+				log.debug("Creature {} was on unwalkable ground at {}; moved to {}", creature.getId(), at, safe);
+				creature.relocate(safe);
+				creature.noteUnstuck(tick);
+				return plansLeft;
+			}
+		}
+
+		// One partway along an off-screen leg is between planned tiles, not trapped.
+		boolean trapped = !onOrigin && (creature.getTier() != CreatureTier.FAR || creature.needsFarPlan(tick))
+			&& isTrapped(at);
+		if (!trapped && !creature.isStuck(tick))
+		{
+			return plansLeft;
+		}
+		if (creature.getTier() == CreatureTier.FAR)
+		{
+			if (plansLeft <= 0)
+			{
+				return plansLeft;
+			}
+			plansLeft--;
+		}
+		if (!trapped && creature.workFree(roamContext, planner))
+		{
+			return plansLeft;
+		}
+
+		WorldPoint safe = planner.snapToMesh(at);
+		if (safe.equals(at) || isTrapped(safe))
+		{
+			// The map says it is fine here, so it is stuck for a reason the map cannot see.
+			census.recount(creatures);
+			safe = planner.pickScatterTile(at, census, random);
+		}
+		log.debug("Rescuing stuck creature {} from {} to {}", creature.getId(), at, safe);
+		creature.relocate(safe);
+		creature.noteUnstuck(tick);
+		return plansLeft;
+	}
+
+	private boolean isTrapped(WorldPoint at)
+	{
+		return worldMesh.isSealedPocket(at.getX(), at.getY(), at.getPlane())
+			|| worldMesh.isWater(at.getX(), at.getY(), at.getPlane());
+	}
+
+	@Subscribe
+	public void onBeforeRender(BeforeRender event)
+	{
+		if (!running || creatures.isEmpty() || client.getGameState() != GameState.LOGGED_IN)
+		{
+			return;
+		}
+
+		int cycle = client.getGameCycle();
+		int elapsed = lastGameCycle < 0 ? 0 : cycle - lastGameCycle;
+		lastGameCycle = cycle;
+		if (elapsed < 0 || elapsed > MOST_ELAPSED_CYCLES)
+		{
+			elapsed = 0;
+		}
+
+		WorldView view = client.getTopLevelWorldView();
+		boolean inWorld = view != null && !view.isInstance();
+		WorldPoint player = playerTile();
+		int tick = client.getTickCount();
+		roamContext.setTick(tick);
+		roamContext.setSearchBudget(SEARCH_BUDGET_PER_FRAME);
+
+		occupancy.clear();
+		for (RoamingCreature creature : creatures)
+		{
+			occupancy.addTo(RoamContext.tileKey(
+				creature.getFineX() / RoamingCreature.TILE,
+				creature.getFineY() / RoamingCreature.TILE,
+				creature.getPlane()), 1L);
+		}
+
+		for (RoamingCreature creature : creatures)
+		{
+			if (creature.getTier() == CreatureTier.FAR)
+			{
+				creature.catchUpFar(tick);
+			}
+			CreatureTier tier = inWorld ? tierOf(creature, view, player) : CreatureTier.FAR;
+			creature.setTier(tier, roamContext, planner);
+			if (tier != CreatureTier.FAR && elapsed > 0)
+			{
+				creature.advanceLocal(elapsed, roamContext);
+			}
+			if (tier == CreatureTier.SCENE)
+			{
+				ensureRenderer(creature);
+			}
+			else
+			{
+				detachRenderer(creature);
+			}
+		}
+	}
+
+	private static CreatureTier tierOf(RoamingCreature creature, WorldView view, WorldPoint player)
+	{
+		int localX = creature.getFineX() - view.getBaseX() * RoamingCreature.TILE;
+		int localY = creature.getFineY() - view.getBaseY() * RoamingCreature.TILE;
+		if (view.getPlane() == creature.getPlane() && RoamingCreature.isInScene(view, localX, localY))
+		{
+			return CreatureTier.SCENE;
+		}
+		if (player != null && WorldLayout.span(
+			creature.getFineX() / RoamingCreature.TILE - player.getX(),
+			creature.getFineY() / RoamingCreature.TILE - player.getY()) <= NEAR_DISTANCE_TILES)
+		{
+			return CreatureTier.NEAR;
+		}
+		return CreatureTier.FAR;
+	}
+
+	/** The player's place in the world, or null where they have none: aboard a boat, or in an instance. */
+	private WorldPoint playerTile()
+	{
+		Player player = client.getLocalPlayer();
+		WorldView view = client.getTopLevelWorldView();
+		if (player == null || view == null || view.isInstance() || player.getWorldView() != view)
+		{
+			return null;
+		}
+		return player.getWorldLocation();
+	}
+
+	private void ensureRenderer(RoamingCreature creature)
+	{
+		if (creature.getRenderer() != null)
+		{
+			return;
+		}
+		Model model = modelFactory.modelFor(creature.getSpecies());
+		if (model == null)
+		{
+			return;
+		}
+		FakeCreature renderer = new FakeCreature(client, creature, model, modelFactory);
+		creature.setRenderer(renderer);
+		client.registerRuneLiteObject(renderer);
+	}
+
+	private void detachRenderer(RoamingCreature creature)
+	{
+		FakeCreature renderer = creature.getRenderer();
+		if (renderer != null)
+		{
+			client.removeRuneLiteObject(renderer);
+			creature.setRenderer(null);
+		}
+	}
+
+	private void detachAllRenderers()
+	{
+		for (RoamingCreature creature : creatures)
+		{
+			detachRenderer(creature);
+		}
+	}
+
+	private void loadAccount()
+	{
+		if (client.getGameState() != GameState.LOGGED_IN)
+		{
+			return;
+		}
+		String current = configManager.getRSProfileKey();
+		if (current == null || current.equals(account))
+		{
+			return;
+		}
+		saveCreatures();
+		clearCreatures();
+		account = current;
+
+		String saved = configManager.getConfiguration(BeFreeConfig.GROUP, account, BeFreeConfig.CREATURES_KEY);
+		for (CreatureStore.SavedCreature one : store.deserialise(saved))
+		{
+			RoamingCreature creature = store.revive(one);
+			if (creature == null)
+			{
+				unknownCreatures.add(one);
+				continue;
+			}
+			creature.relocate(planner.snapToMesh(creature.currentTile()));
+			creatures.add(creature);
+		}
+		census.recount(creatures);
+		log.debug("Loaded {} creatures, and {} of a kind this version does not know",
+			creatures.size(), unknownCreatures.size());
+	}
+
+	private void saveCreatures()
+	{
+		saveAt = -1;
+		ticksSinceSave = 0;
+		if (account == null || (creatures.isEmpty() && unknownCreatures.isEmpty()))
+		{
+			return;
+		}
+		configManager.setConfiguration(BeFreeConfig.GROUP, account, BeFreeConfig.CREATURES_KEY,
+			store.serialise(creatures, unknownCreatures));
+	}
+
+	private void clearCreatures()
+	{
+		detachAllRenderers();
+		creatures.clear();
+		unknownCreatures.clear();
+		census.clear();
+		account = null;
+	}
+}
