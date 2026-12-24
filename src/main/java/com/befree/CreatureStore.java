@@ -67,6 +67,7 @@ class CreatureStore
 		private int y;
 		private int plane;
 		private int orientation;
+		private LifeStory story;
 	}
 
 	/** @param unknown saved creatures this version could not read, written back as they were */
@@ -83,7 +84,8 @@ class CreatureStore
 				tile.getX(),
 				tile.getY(),
 				tile.getPlane(),
-				creature.getOrientation()
+				creature.getOrientation(),
+				creature.getStory()
 			));
 		}
 		saved.addAll(unknown);
@@ -131,7 +133,8 @@ class CreatureStore
 			species,
 			Temperament.forName(saved.getTemperament()),
 			new WorldPoint(saved.getX(), saved.getY(), saved.getPlane()),
-			saved.getOrientation()
+			saved.getOrientation(),
+			saved.getStory() == null ? new LifeStory() : saved.getStory()
 		);
 	}
 }

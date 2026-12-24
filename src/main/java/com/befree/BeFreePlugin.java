@@ -32,6 +32,8 @@ import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import javax.inject.Inject;
+import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -47,9 +49,11 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.WallObjectDespawned;
 import net.runelite.api.events.WallObjectSpawned;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.SoundEffectID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -57,6 +61,7 @@ import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.ui.overlay.OverlayManager;
 
 /**
  * Gives the lizards and salamanders the player releases a life of their own: each one stays in the
@@ -85,6 +90,9 @@ public class BeFreePlugin extends Plugin
 	/** Path search cost allowed per frame, and per tick for friendly and stuck creatures. */
 	private static final int SEARCH_BUDGET_PER_FRAME = 8;
 	private static final int SEARCH_BUDGET_PER_TICK = 8;
+
+	/** How far away a creature can be heard. */
+	private static final int NOISE_RANGE_TILES = 10;
 
 	/** A longer gap than this between frames, in client cycles, is a pause and not time to make up. */
 	private static final int MOST_ELAPSED_CYCLES = 200;
@@ -131,7 +139,26 @@ public class BeFreePlugin extends Plugin
 	@Inject
 	private CreatureStore store;
 
+	@Inject
+	private PlaceNames placeNames;
+
+	@Inject
+	private TrapWatcher traps;
+
+	@Inject
+	private CreatureMenu creatureMenu;
+
+	@Inject
+	private OverlayManager overlayManager;
+
+	@Inject
+	private CreatureOverlay creatureOverlay;
+
+	@Inject
+	private InfoOverlay infoOverlay;
+
 	/** Oldest first. */
+	@Getter(AccessLevel.PACKAGE)
 	private final List<RoamingCreature> creatures = new ArrayList<>();
 
 	/** Saved by a newer version than this one: kept, so that going back to it brings them back. */
@@ -140,6 +167,10 @@ public class BeFreePlugin extends Plugin
 	private final ReleaseTracker releases = new ReleaseTracker();
 	private final TileMap occupancy = new TileMap(64);
 	private final Random random = new Random();
+
+	/** The creature whose info is being shown, or null. */
+	@Getter(AccessLevel.PACKAGE)
+	private RoamingCreature selected;
 
 	private RoamContext roamContext;
 
@@ -157,6 +188,7 @@ public class BeFreePlugin extends Plugin
 
 	private int lastGameCycle = -1;
 	private int lastTick = -1;
+	private int lastNoise;
 	private int saveAt = -1;
 	private int ticksSinceSave;
 	private int ticksSinceCensus;
@@ -199,6 +231,7 @@ public class BeFreePlugin extends Plugin
 		long started = System.currentTimeMillis();
 		worldMesh.load();
 		transportNetwork.load();
+		placeNames.load();
 		worldMesh.admitTransportEnds(transportNetwork.all());
 		worldMesh.linkSpaces(WaysBack.MAINLAND_X, WaysBack.MAINLAND_Y, 0);
 		log.debug("Maps loaded in {} ms", System.currentTimeMillis() - started);
@@ -215,9 +248,17 @@ public class BeFreePlugin extends Plugin
 		roamContext.setCensus(census);
 		roamContext.setPlanner(planner);
 		roamContext.setOccupancy(occupancy);
+		roamContext.setTraps(traps);
 		lastGameCycle = -1;
 		lastTick = -1;
 		collisionMap.sceneChanged();
+		WorldView view = client.getTopLevelWorldView();
+		if (client.getGameState() == GameState.LOGGED_IN && view != null)
+		{
+			traps.scan(view.getScene());
+		}
+		overlayManager.add(creatureOverlay);
+		overlayManager.add(infoOverlay);
 		loadAccount();
 	}
 
@@ -230,6 +271,9 @@ public class BeFreePlugin extends Plugin
 		saveCreatures();
 		clearCreatures();
 		running = false;
+		overlayManager.remove(creatureOverlay);
+		overlayManager.remove(infoOverlay);
+		traps.clear();
 		releases.clear();
 		occupancy.clear();
 		collisionMap.clear();
@@ -308,6 +352,10 @@ public class BeFreePlugin extends Plugin
 		{
 			RoamingCreature oldest = creatures.remove(0);
 			detachRenderer(oldest);
+			if (oldest == selected)
+			{
+				select(null);
+			}
 			log.debug("The oldest creature, {} {}, left to make room", oldest.getSpecies(), oldest.getId());
 		}
 
@@ -319,8 +367,13 @@ public class BeFreePlugin extends Plugin
 			census.recount(creatures);
 			tile = planner.pickScatterTile(here, census, random);
 		}
+		LifeStory story = new LifeStory();
+		story.setReleasedAt(System.currentTimeMillis());
+		story.setReleasedX(tile.getX());
+		story.setReleasedY(tile.getY());
+		story.setReleasedPlane(tile.getPlane());
 		RoamingCreature creature = new RoamingCreature(
-			random.nextLong(), species, Temperament.pick(random), tile, player.getCurrentOrientation());
+			random.nextLong(), species, Temperament.pick(random), tile, player.getCurrentOrientation(), story);
 		creatures.add(creature);
 		saveAt = client.getTickCount() + SAVE_SOON_TICKS;
 		log.debug("Released {} {}, {}, at {}; {} now free",
@@ -330,12 +383,14 @@ public class BeFreePlugin extends Plugin
 	@Subscribe
 	public void onGameObjectSpawned(GameObjectSpawned event)
 	{
+		traps.spawned(event.getGameObject());
 		collisionMap.passabilityChanged(event.getTile().getWorldLocation());
 	}
 
 	@Subscribe
 	public void onGameObjectDespawned(GameObjectDespawned event)
 	{
+		traps.despawned(event.getGameObject());
 		collisionMap.passabilityChanged(event.getTile().getWorldLocation());
 	}
 
@@ -361,6 +416,7 @@ public class BeFreePlugin extends Plugin
 		switch (event.getGameState())
 		{
 			case LOADING:
+				traps.clear();
 				detachAllRenderers();
 				lastGameCycle = -1;
 				break;
@@ -439,15 +495,65 @@ public class BeFreePlugin extends Plugin
 
 			plansLeft = rescueIfStuck(creature, tick, plansLeft);
 
-			if (player != null)
+			if (creature.react(player, roamContext))
 			{
-				creature.react(player, roamContext);
+				makeNoise(creature, tick);
 			}
 		}
+		updateInfo();
 
 		if ((saveAt >= 0 && tick >= saveAt) || ++ticksSinceSave >= SAVE_INTERVAL_TICKS)
 		{
 			saveCreatures();
+		}
+	}
+
+	/** The squeak of being caught in a net, as it remembers. One at a time, however many are scared. */
+	private void makeNoise(RoamingCreature creature, int tick)
+	{
+		log.debug("Creature {} recognised a trap at {}", creature.getId(), creature.currentTile());
+		WorldView view = client.getTopLevelWorldView();
+		if (config.trapNoises() && view != null && tick != lastNoise)
+		{
+			lastNoise = tick;
+			WorldPoint at = creature.currentTile();
+			client.playSoundEffect(SoundEffectID.SALAMANDER_HIT,
+				at.getX() - view.getBaseX(), at.getY() - view.getBaseY(), NOISE_RANGE_TILES);
+		}
+	}
+
+	@Subscribe
+	public void onPostMenuSort(PostMenuSort event)
+	{
+		if (running && !creatures.isEmpty())
+		{
+			creatureMenu.addEntries(creatures, selected, config.leftClickInfo(),
+				creature -> select(creature == selected ? null : creature));
+		}
+	}
+
+	/** Shows the info of this creature, or of none. */
+	void select(RoamingCreature creature)
+	{
+		selected = creature;
+		updateInfo();
+	}
+
+	/** The info stays up to date while its creature is in view, and closes when it leaves. */
+	private void updateInfo()
+	{
+		if (selected != null && selected.getTier() != CreatureTier.SCENE)
+		{
+			selected = null;
+		}
+		if (selected == null)
+		{
+			infoOverlay.hide();
+		}
+		else
+		{
+			infoOverlay.show(selected.getSpecies().getName(),
+				Biography.of(selected, placeNames, System.currentTimeMillis()));
 		}
 	}
 
@@ -684,6 +790,7 @@ public class BeFreePlugin extends Plugin
 
 	private void clearCreatures()
 	{
+		select(null);
 		detachAllRenderers();
 		creatures.clear();
 		unknownCreatures.clear();

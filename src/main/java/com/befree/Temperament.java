@@ -25,20 +25,26 @@
 package com.befree;
 
 import java.util.Random;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
 
 /**
  * How a creature feels about the player, decided when it is released and kept for life.
  *
  * <p>The names of these constants are written to players' saved data, so never rename one.
  */
+@Getter
+@AllArgsConstructor
 enum Temperament
 {
 	/** Lets the player walk up to it, and sometimes comes over. */
-	FRIENDLY,
+	FRIENDLY("Friendly"),
 	/** Takes no notice of the player. */
-	INDIFFERENT,
+	INDIFFERENT("Indifferent"),
 	/** Runs away when the player comes near. */
-	SCARED;
+	SCARED("Scared");
+
+	private final String label;
 
 	private static final Temperament[] ALL = values();
 

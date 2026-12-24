@@ -41,7 +41,11 @@ public class CreatureStoreTest
 	public void aCreatureComesBackAsItWas()
 	{
 		WorldPoint tile = new WorldPoint(3536, 3450, 0);
-		RoamingCreature lizard = new RoamingCreature(42L, Species.SWAMP_LIZARD, Temperament.SCARED, tile, 512);
+		LifeStory story = new LifeStory();
+		story.setReleasedAt(1_000L);
+		story.walked(77);
+		story.dodgedTrap();
+		RoamingCreature lizard = new RoamingCreature(42L, Species.SWAMP_LIZARD, Temperament.SCARED, tile, 512, story);
 
 		List<CreatureStore.SavedCreature> saved =
 			store.deserialise(store.serialise(Collections.singletonList(lizard), Collections.emptyList()));
@@ -53,6 +57,15 @@ public class CreatureStoreTest
 		assertEquals(Temperament.SCARED, back.getTemperament());
 		assertEquals(tile, back.currentTile());
 		assertEquals(512, back.getOrientation());
+		assertEquals(story, back.getStory());
+	}
+
+	@Test
+	public void creaturesSavedBeforeStoriesWereKeptStillLoad()
+	{
+		RoamingCreature back = store.revive(store.deserialise(
+			"[{\"id\":7,\"species\":\"SWAMP_LIZARD\",\"temperament\":\"SCARED\",\"x\":3537,\"y\":3449}]").get(0));
+		assertEquals(new LifeStory(), back.getStory());
 	}
 
 	@Test

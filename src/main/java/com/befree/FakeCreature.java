@@ -25,11 +25,12 @@
  */
 package com.befree;
 
+import java.awt.Shape;
 import net.runelite.api.AnimationController;
 import net.runelite.api.Client;
 import net.runelite.api.Model;
 import net.runelite.api.Perspective;
-import net.runelite.api.RuneLiteObjectController;
+import net.runelite.api.RuneLiteObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 
@@ -38,11 +39,10 @@ import net.runelite.api.coords.LocalPoint;
  * scene. Position and movement live on {@link RoamingCreature}; this class only syncs
  * transforms and animates the model.
  */
-class FakeCreature extends RuneLiteObjectController
+class FakeCreature extends RuneLiteObject
 {
 	private final Client client;
 	private final RoamingCreature creature;
-	private final Model baseModel;
 	private final CreatureModelFactory modelFactory;
 	private final AnimationController animation;
 
@@ -50,9 +50,10 @@ class FakeCreature extends RuneLiteObjectController
 
 	FakeCreature(Client client, RoamingCreature creature, Model baseModel, CreatureModelFactory modelFactory)
 	{
+		super(client);
 		this.client = client;
 		this.creature = creature;
-		this.baseModel = baseModel;
+		setModel(baseModel);
 		this.modelFactory = modelFactory;
 		this.animation = new AnimationController(client, -1);
 		this.animation.setOnFinished(AnimationController::loop);
@@ -75,10 +76,17 @@ class FakeCreature extends RuneLiteObjectController
 	{
 		if (animation.getAnimation() == null)
 		{
-			return baseModel;
+			return getBaseModel();
 		}
-		Model posed = animation.animate(baseModel);
-		return posed == null ? baseModel : posed;
+		Model posed = animation.animate(getBaseModel());
+		return posed == null ? getBaseModel() : posed;
+	}
+
+	boolean isUnder(int mouseX, int mouseY)
+	{
+		Shape shape = Perspective.getClickbox(client, client.getTopLevelWorldView(), getModel(), getOrientation(),
+			getX(), getY(), getZ());
+		return shape != null && shape.contains(mouseX, mouseY);
 	}
 
 	private void syncTransform()

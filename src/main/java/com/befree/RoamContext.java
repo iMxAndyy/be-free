@@ -65,6 +65,9 @@ final class RoamContext
 	private TileMap occupancy;
 
 	@Setter
+	private TrapWatcher traps;
+
+	@Setter
 	private int tick;
 
 	/** Path search cost left this frame; see {@link #spendSearch}. */

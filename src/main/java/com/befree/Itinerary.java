@@ -161,6 +161,12 @@ final class Itinerary
 		};
 	}
 
+	/** How many tiles have been walked by this tick. */
+	int walkedBy(int tick)
+	{
+		return (int) travelledAt(tick);
+	}
+
 	boolean isFinished(int tick)
 	{
 		return tick - startTick >= duration;

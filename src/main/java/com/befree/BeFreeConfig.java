@@ -24,6 +24,8 @@
  */
 package com.befree;
 
+import java.awt.Color;
+import net.runelite.client.config.Alpha;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
@@ -46,5 +48,47 @@ public interface BeFreeConfig extends Config
 	default int maximumCreatures()
 	{
 		return 50;
+	}
+
+	@ConfigItem(
+		keyName = "marker",
+		name = "Mark free creatures",
+		description = "How to tell the creatures you set free from the game's own, which can be caught"
+	)
+	default MarkerStyle marker()
+	{
+		return MarkerStyle.OUTLINE;
+	}
+
+	@Alpha
+	@ConfigItem(
+		keyName = "markerColour",
+		name = "Marker colour",
+		description = "The colour of the outline and label"
+	)
+	default Color markerColour()
+	{
+		return new Color(0x4C, 0xE0, 0x7A);
+	}
+
+	@ConfigItem(
+		keyName = "leftClickInfo",
+		name = "Left-click for info",
+		description = "Left-clicking a free creature shows its info, where there is nothing else to click. "
+			+ "Right-clicking always offers it."
+	)
+	default boolean leftClickInfo()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "trapNoises",
+		name = "Trap noises",
+		description = "Creatures squeak when they recognise a trap, at your area sound volume"
+	)
+	default boolean trapNoises()
+	{
+		return true;
 	}
 }

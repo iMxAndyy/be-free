@@ -100,6 +100,15 @@ class RoamingCreature
 	private static final int GREET_REST_TICKS = 50;
 	private static final int LOOK_TICKS = 2;
 
+	/** How near a trap catches its eye, how close it goes, and how long it looks before it remembers. */
+	static final int TRAP_NOTICE_TILES = 8;
+	private static final int TRAP_INSPECT_TILES = 2;
+	private static final int TRAP_INSPECT_TICKS = 3;
+	private static final float TRAP_CHANCE = 0.1f;
+	private static final int TRAP_REST_TICKS = 200;
+	private static final int TRAP_RETRY_TICKS = 25;
+	private static final int NOISE_TICKS = 3;
+
 	private static final int STUCK_SEARCHES = 12;
 	private static final int STUCK_TICKS = 500;
 	private static final int PROGRESS_TILES = 3;
@@ -112,6 +121,9 @@ class RoamingCreature
 
 	@Getter
 	private final Temperament temperament;
+
+	@Getter
+	private final LifeStory story;
 
 	private final Random random;
 	private final TransportMemory transportMemory = new TransportMemory();
@@ -186,8 +198,15 @@ class RoamingCreature
 	private int greetingUntil = Integer.MIN_VALUE;
 	private int greetAgainAt = Integer.MIN_VALUE;
 
+	/** The trap it has gone to look at, and when it recognises it; see {@link #inspectTrap}. */
+	private WorldPoint trap;
+	private int recogniseAt;
+	private int trapAgainAt = Integer.MIN_VALUE;
+	private int noiseUntil = Integer.MIN_VALUE;
+
 	/** Off-screen itinerary and periodic wakeup schedule for FAR tier. */
 	private Itinerary itinerary;
+	private int farWalked;
 	private int nextFarCheck = Integer.MIN_VALUE;
 	private int farFailures;
 
@@ -199,11 +218,13 @@ class RoamingCreature
 	private int eddyCycles;
 	private boolean reversed;
 
-	RoamingCreature(long id, Species species, Temperament temperament, WorldPoint startTile, int orientation)
+	RoamingCreature(long id, Species species, Temperament temperament, WorldPoint startTile, int orientation,
+		LifeStory story)
 	{
 		this.id = id;
 		this.species = species;
 		this.temperament = temperament;
+		this.story = story;
 		this.random = new Random(id * 0x9E3779B97F4A7C15L);
 		this.plane = startTile.getPlane();
 		this.fineX = startTile.getX() * TILE + TILE / 2;
@@ -264,6 +285,9 @@ class RoamingCreature
 		watchUntil = Integer.MIN_VALUE;
 		greetingUntil = Integer.MIN_VALUE;
 		greetAgainAt = Integer.MIN_VALUE;
+		trap = null;
+		trapAgainAt = Integer.MIN_VALUE;
+		noiseUntil = Integer.MIN_VALUE;
 		progressTick = 0;
 		transportMemory.clear();
 	}
@@ -293,6 +317,7 @@ class RoamingCreature
 
 	void catchUpFar(int tick)
 	{
+		noteFarWalk(tick);
 		if (itinerary != null && !itinerary.isFinished(tick))
 		{
 			this.fineX = itinerary.fineXAt(tick);
@@ -305,6 +330,23 @@ class RoamingCreature
 				this.targetOrientation = this.orientation;
 			}
 		}
+	}
+
+	/** Adds what it has walked of its off-screen leg since the last time this was asked. */
+	private void noteFarWalk(int tick)
+	{
+		if (itinerary != null)
+		{
+			int walked = itinerary.walkedBy(tick);
+			story.walked(Math.max(0, walked - farWalked));
+			farWalked = walked;
+		}
+	}
+
+	private void follow(Itinerary next)
+	{
+		itinerary = next;
+		farWalked = 0;
 	}
 
 	void setTier(CreatureTier now, RoamContext context, RoamPlanner planner)
@@ -370,6 +412,11 @@ class RoamingCreature
 				catchUpFar(tick);
 				return false;
 			}
+			noteFarWalk(tick);
+			if (itinerary.transport() != null)
+			{
+				story.crossedObstacle();
+			}
 			WorldPoint end = itinerary.destination();
 			this.fineX = end.getX() * TILE + TILE / 2;
 			this.fineY = end.getY() * TILE + TILE / 2;
@@ -391,12 +438,12 @@ class RoamingCreature
 		Itinerary next = planner.plan(currentTile(), tick, random, transportMemory, context);
 		if (next != null)
 		{
-			itinerary = next;
+			follow(next);
 			farFailures = 0;
 		}
 		else
 		{
-			itinerary = RoamPlanner.idle(currentTile(), tick, random, farFailures++);
+			follow(RoamPlanner.idle(currentTile(), tick, random, farFailures++));
 			failedSearches++;
 		}
 	}
@@ -537,6 +584,7 @@ class RoamingCreature
 			if (stepElapsed >= stepCycles)
 			{
 				stepping = false;
+				story.walked(1);
 				if (takeQueuedTransport(context))
 				{
 					return;
@@ -557,23 +605,111 @@ class RoamingCreature
 	}
 
 	/**
-	 * Lets a creature in view respond to where the player is, once per game tick. Path searches for
-	 * a friendly one come out of the context's budget; running away is small, and never refused.
+	 * Lets a creature in view respond to the player and to traps, once per game tick. Path searches
+	 * for a friendly one come out of the context's budget; the others are small, and never refused.
+	 *
+	 * @return true if it has just recognised a trap, and has something to say about it
 	 */
-	void react(WorldPoint player, RoamContext context)
+	boolean react(WorldPoint player, RoamContext context)
 	{
-		if (tier != CreatureTier.SCENE || inTransition() || player.getPlane() != plane)
+		if (tier != CreatureTier.SCENE || inTransition())
 		{
-			return;
+			return false;
 		}
-		if (temperament == Temperament.SCARED)
+		boolean playerHere = player != null && player.getPlane() == plane;
+		if (temperament == Temperament.SCARED && playerHere)
 		{
 			fleeFrom(player, context);
 		}
-		else if (temperament == Temperament.FRIENDLY)
+		if (fleeing)
+		{
+			trap = null;
+			return false;
+		}
+		if (trap != null || (context.getTick() >= greetingUntil && noticesTrap(context)))
+		{
+			return inspectTrap(context);
+		}
+		if (temperament == Temperament.FRIENDLY && playerHere)
 		{
 			greet(player, context);
 		}
+		return false;
+	}
+
+	/** Now and then, sets off to look at a trap nearby. */
+	private boolean noticesTrap(RoamContext context)
+	{
+		int tick = context.getTick();
+		if (context.getTraps() == null || tick < trapAgainAt)
+		{
+			return false;
+		}
+		WorldPoint near = context.getTraps().nearest(fineX / TILE, fineY / TILE, plane, TRAP_NOTICE_TILES);
+		if (near == null || random.nextFloat() >= TRAP_CHANCE)
+		{
+			return false;
+		}
+		if (distanceTo(near) > TRAP_INSPECT_TILES)
+		{
+			Deque<int[]> approach = context.getPathfinder().approachPath(
+				(stepping ? stepToX : fineX) / TILE, (stepping ? stepToY : fineY) / TILE, plane,
+				near.getX(), near.getY(), TRAP_INSPECT_TILES);
+			if (approach.isEmpty())
+			{
+				trapAgainAt = tick + TRAP_RETRY_TICKS;
+				return false;
+			}
+			forgetPlans();
+			path.addAll(approach);
+		}
+		watchUntil = Integer.MIN_VALUE;
+		trap = near;
+		recogniseAt = Integer.MAX_VALUE;
+		return true;
+	}
+
+	/** Creeps up to a trap, looks it over, remembers the last one, and bolts. */
+	private boolean inspectTrap(RoamContext context)
+	{
+		int tick = context.getTick();
+		if (!context.getTraps().isSet(trap) || trap.getPlane() != plane)
+		{
+			trap = null;
+			return false;
+		}
+		if (distanceTo(trap) > TRAP_INSPECT_TILES)
+		{
+			if (path.isEmpty() && !stepping)
+			{
+				// Something got in the way.
+				trap = null;
+				trapAgainAt = tick + TRAP_RETRY_TICKS;
+			}
+			return false;
+		}
+		if (recogniseAt == Integer.MAX_VALUE)
+		{
+			recogniseAt = tick + TRAP_INSPECT_TICKS;
+		}
+		if (tick < recogniseAt)
+		{
+			forgetPlans();
+			watch(tick + LOOK_TICKS, trap);
+			return false;
+		}
+		runFrom(trap, context);
+		trap = null;
+		trapAgainAt = tick + TRAP_REST_TICKS + random.nextInt(TRAP_REST_TICKS);
+		noiseUntil = tick + NOISE_TICKS;
+		story.dodgedTrap();
+		return true;
+	}
+
+	/** Whether the noise it made at a trap still hangs in the air. */
+	boolean isMakingNoise(int tick)
+	{
+		return tick < noiseUntil;
 	}
 
 	private void fleeFrom(WorldPoint player, RoamContext context)
@@ -590,19 +726,30 @@ class RoamingCreature
 				return;
 			}
 		}
-		// The step under way is finished first, so the route starts from where it lands.
-		int tileX = (stepping ? stepToX : fineX) / TILE;
-		int tileY = (stepping ? stepToY : fineY) / TILE;
-		Deque<int[]> escape = context.getPathfinder()
-			.fleePath(tileX, tileY, plane, player.getX(), player.getY());
-		forgetPlans();
-		path.addAll(escape);
-		fleeing = !path.isEmpty();
+		boolean wasFleeing = fleeing;
+		runFrom(player, context);
 		if (!fleeing)
 		{
 			// Cornered: it keeps its eyes on the player and waits for a gap.
 			watch(context.getTick() + LOOK_TICKS, player);
 		}
+		else if (!wasFleeing)
+		{
+			story.escaped();
+		}
+	}
+
+	private void runFrom(WorldPoint threat, RoamContext context)
+	{
+		// The step under way is finished first, so the route starts from where it lands.
+		int tileX = (stepping ? stepToX : fineX) / TILE;
+		int tileY = (stepping ? stepToY : fineY) / TILE;
+		Deque<int[]> escape = context.getPathfinder()
+			.fleePath(tileX, tileY, plane, threat.getX(), threat.getY());
+		forgetPlans();
+		watchUntil = Integer.MIN_VALUE;
+		path.addAll(escape);
+		fleeing = !path.isEmpty();
 	}
 
 	private void greet(WorldPoint player, RoamContext context)
@@ -616,6 +763,7 @@ class RoamingCreature
 				return;
 			}
 			greetingUntil = tick + GREET_TICKS + random.nextInt(GREET_TICKS);
+			story.visited();
 			greetAgainAt = greetingUntil + GREET_REST_TICKS + random.nextInt(GREET_REST_TICKS);
 		}
 
@@ -648,9 +796,9 @@ class RoamingCreature
 		}
 	}
 
-	private int distanceTo(WorldPoint player)
+	private int distanceTo(WorldPoint tile)
 	{
-		return WorldLayout.span(fineX / TILE - player.getX(), fineY / TILE - player.getY());
+		return WorldLayout.span(fineX / TILE - tile.getX(), fineY / TILE - tile.getY());
 	}
 
 	/** Drops wherever it was going, but not the step it is in the middle of. */
@@ -661,12 +809,12 @@ class RoamingCreature
 		wayOffDeadEnd = null;
 	}
 
-	/** Stops and turns to look at the player until {@code untilTick}. */
-	private void watch(int untilTick, WorldPoint player)
+	/** Stops and turns to look at something until {@code untilTick}. */
+	private void watch(int untilTick, WorldPoint at)
 	{
 		watchUntil = untilTick;
-		int dx = player.getX() - fineX / TILE;
-		int dy = player.getY() - fineY / TILE;
+		int dx = at.getX() - fineX / TILE;
+		int dy = at.getY() - fineY / TILE;
 		if (!stepping && (dx != 0 || dy != 0))
 		{
 			targetOrientation = headingFor(dx, dy);
@@ -748,7 +896,7 @@ class RoamingCreature
 			if (back != null)
 			{
 				reversed = true;
-				itinerary = back;
+				follow(back);
 				eddyCycles = EDDY_CYCLES;
 				return true;
 			}
@@ -759,7 +907,7 @@ class RoamingCreature
 			Itinerary replanned = planner.plan(currentTile(), tick, random, transportMemory, context);
 			if (replanned != null)
 			{
-				itinerary = replanned;
+				follow(replanned);
 				noteUnstuck(tick);
 				return true;
 			}
@@ -1319,6 +1467,11 @@ class RoamingCreature
 		transportMemory.used(transport, tick, cooldownFor(transport, context));
 		path.clear();
 		stepping = false;
+		story.crossedObstacle();
+		if (transport.isLocalCrossing())
+		{
+			story.walked(WorldLayout.span(lastHopX, lastHopY));
+		}
 
 		if (tier != CreatureTier.SCENE)
 		{

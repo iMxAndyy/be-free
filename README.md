@@ -22,6 +22,30 @@ shortcuts. Where something needs a skill level or a quest, they can only use it 
 
 Each of your game accounts has its own creatures. They are saved, and are still out there when you log back in.
 
+## Telling them apart
+
+Creatures you have set free have a green outline, so you can tell them from the game's own lizards. Outlined ones can't
+be caught in traps. You can change the colour, use a "Free" label instead of the outline, or turn the marks off.
+
+## Finding out about one
+
+Right-click a free creature and choose **Info**, or just left-click it if there is nothing else to click there. A panel
+shows:
+
+- its temperament
+- how long it has been free, and where you released it
+- how far it has walked, and how many doors, stairs and other obstacles it has crossed
+- how many traps it has dodged
+- how often it has run from you, if it is scared, or visited you, if it is friendly
+
+The panel keeps itself up to date. It closes when the creature leaves your surroundings, or you can close it by choosing
+**Close info** on the creature, or by holding Shift, right-clicking the panel and choosing **Close**.
+
+## Traps
+
+These creatures have been caught before. If one notices a net trap that is set, yours or anyone's, it may creep up for a
+look, remember what happened last time, squeak and run for it.
+
 ## Temperaments
 
 Each creature has a temperament, chosen at random when you release it and kept for life:
@@ -35,6 +59,10 @@ Each creature has a temperament, chosen at random when you release it and kept f
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Maximum creatures | 50 | How many can be free at once, from 1 to 200. At the limit, releasing another makes the oldest leave. |
+| Mark free creatures | Outline | How to tell them from the game's own: Outline, Label, Outline and label, or None. |
+| Marker colour | Green | The colour of the outline and label. |
+| Left-click for info | On | Left-clicking a free creature shows its info, where there is nothing else to click. Right-clicking always offers it. |
+| Trap noises | On | Creatures squeak when they recognise a trap. The game's area sound volume sets how loud. |
 
 ## Using it with Realistic Hunter Releasing
 
@@ -52,6 +80,8 @@ Please report them on the [issues page](https://github.com/iMxAndyy/be-free/issu
 - That code was adapted by way of [Free Range Pets](https://github.com/MaikoMetsalu/free-range-pets) by maiko.
 - The list of doors, stairs and shortcuts comes from [Shortest Path](https://github.com/Skretzo/shortest-path) by
   Skretzo.
+- Place names come from [Location Display](https://github.com/trinhc2/Location-Display) by trinhc2, by way of Golems
+  Don't Die.
 
 ## Licence
 

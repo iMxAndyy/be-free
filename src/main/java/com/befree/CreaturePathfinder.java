@@ -46,6 +46,7 @@ class CreaturePathfinder
 
 	/** How many tiles a fleeing creature considers: a circle about ten tiles across each way. */
 	private static final int FLEE_TILES = 400;
+	private static final int APPROACH_TILES = 400;
 
 	/** Cardinals first so straight routes beat diagonal zigzags of equal cost. */
 	private static final int[] DX = {1, -1, 0, 0, 1, -1, 1, -1};
@@ -221,6 +222,26 @@ class CreaturePathfinder
 			}
 		}
 		return pathFrom(cameFrom, startX, startY, unpackX(best), unpackY(best));
+	}
+
+	/**
+	 * The shortest way to somewhere near a tile that may not be walkable itself, as a trap's is not.
+	 *
+	 * @return the steps, or empty if there is no way nearby
+	 */
+	Deque<int[]> approachPath(int startX, int startY, int plane, int goalX, int goalY, int reach)
+	{
+		TileMap cameFrom = flood(startX, startY, plane, APPROACH_TILES);
+		// Tiles are found nearest first, so the first one close enough is the shortest walk.
+		for (int i = 0; i < cameFrom.size(); i++)
+		{
+			long tile = cameFrom.keyAt(i);
+			if (WorldLayout.span(unpackX(tile) - goalX, unpackY(tile) - goalY) <= reach)
+			{
+				return pathFrom(cameFrom, startX, startY, unpackX(tile), unpackY(tile));
+			}
+		}
+		return new ArrayDeque<>();
 	}
 
 	private static boolean besideThreat(int x, int y, int threatX, int threatY)

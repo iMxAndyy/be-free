@@ -24,8 +24,12 @@
  */
 package com.befree;
 
+import java.lang.reflect.Proxy;
 import java.util.Deque;
+import net.runelite.api.GameObject;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ObjectID;
+import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
@@ -50,7 +54,7 @@ public class RoamingCreatureTest
 	private static RoamingCreature inView(Temperament temperament)
 	{
 		world.context.setTick(0);
-		RoamingCreature creature = new RoamingCreature(42L, Species.SWAMP_LIZARD, temperament, START, 0);
+		RoamingCreature creature = new RoamingCreature(42L, Species.SWAMP_LIZARD, temperament, START, 0, new LifeStory());
 		creature.setTier(CreatureTier.SCENE, world.context, world.planner);
 		return creature;
 	}
@@ -65,7 +69,8 @@ public class RoamingCreatureTest
 	@Test
 	public void wandersOffScreen()
 	{
-		RoamingCreature creature = new RoamingCreature(42L, Species.SWAMP_LIZARD, Temperament.INDIFFERENT, START, 0);
+		RoamingCreature creature = new RoamingCreature(42L, Species.SWAMP_LIZARD, Temperament.INDIFFERENT, START, 0,
+			new LifeStory());
 		for (int tick = 0; tick < 400; tick += 5)
 		{
 			world.context.setTick(tick);
@@ -73,6 +78,8 @@ public class RoamingCreatureTest
 		}
 		WorldPoint end = creature.currentTile();
 		assertNotEquals(START, end);
+		assertTrue("Spent most of its time walking", creature.getStory().getTilesWalked() > 100);
+		assertTrue("No more than a tile a tick", creature.getStory().getTilesWalked() <= 400);
 		assertFalse(world.mesh.isWater(end.getX(), end.getY(), end.getPlane()));
 	}
 
@@ -141,6 +148,74 @@ public class RoamingCreatureTest
 		}
 		assertTrue("Came over", cameOver);
 		assertTrue("Did not stay for ever", left);
+	}
+
+	@Test
+	public void goesToLookAtATrapThenBolts()
+	{
+		for (Temperament temperament : Temperament.values())
+		{
+			WorldPoint trap = new WorldPoint(3222, 3224, 0);
+			setTrap(trap);
+			RoamingCreature creature = inView(temperament);
+			int noises = 0;
+			int nearest = Integer.MAX_VALUE;
+			int tick = 1;
+			for (; tick < 200 && noises == 0; tick++)
+			{
+				world.context.setTick(tick);
+				noises += creature.react(null, world.context) ? 1 : 0;
+				creature.advanceLocal(CYCLES_PER_TICK, world.context);
+				nearest = Math.min(nearest, creature.currentTile().distanceTo2D(trap));
+			}
+			assertEquals(1, noises);
+			assertEquals("Went up to it", 2, nearest);
+			assertTrue(creature.isFleeing());
+			assertTrue(creature.isMakingNoise(tick));
+			assertEquals(1, creature.getStory().getTrapsDodged());
+
+			for (int later = tick; later < tick + 6; later++)
+			{
+				live(creature, null, later);
+			}
+			assertTrue("Ran off", creature.currentTile().distanceTo2D(trap) > 6);
+		}
+	}
+
+	@Test
+	public void losesInterestInATrapThatIsGone()
+	{
+		WorldPoint trap = new WorldPoint(3222, 3224, 0);
+		setTrap(trap);
+		RoamingCreature creature = inView(Temperament.INDIFFERENT);
+		for (int tick = 1; tick < 300; tick++)
+		{
+			world.context.setTick(tick);
+			assertFalse(creature.react(null, world.context));
+			creature.advanceLocal(CYCLES_PER_TICK, world.context);
+			if (creature.currentTile().distanceTo2D(trap) <= 3)
+			{
+				world.context.getTraps().clear();
+			}
+		}
+		assertEquals(0, creature.getStory().getTrapsDodged());
+	}
+
+	private static void setTrap(WorldPoint at)
+	{
+		GameObject object = (GameObject) Proxy.newProxyInstance(GameObject.class.getClassLoader(),
+			new Class<?>[]{GameObject.class}, (proxy, method, args) ->
+				method.getName().equals("getId") ? ObjectID.HUNTING_SAPLING_NET_SET_SWAMP
+					: method.getName().equals("getWorldLocation") ? at : null);
+		TrapWatcher traps = new TrapWatcher();
+		traps.spawned(object);
+		world.context.setTraps(traps);
+	}
+
+	@After
+	public void takeTrapsAway()
+	{
+		world.context.setTraps(null);
 	}
 
 	@Test

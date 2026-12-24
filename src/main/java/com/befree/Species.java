@@ -39,16 +39,17 @@ import net.runelite.api.gameval.NpcID;
 @AllArgsConstructor
 enum Species
 {
-	SWAMP_LIZARD(ItemID.GREEN_SALAMANDER, NpcID.SALAMANDER_GREEN, 100, false),
-	ORANGE_SALAMANDER(ItemID.ORANGE_SALAMANDER, NpcID.SALAMANDER_ORANGE, 100, false),
-	RED_SALAMANDER(ItemID.RED_SALAMANDER, NpcID.SALAMANDER_RED, 100, false),
-	BLACK_SALAMANDER(ItemID.BLACK_SALAMANDER, NpcID.SALAMANDER_BLACK, 100, false),
-	TECU_SALAMANDER(ItemID.MOUNTAIN_SALAMANDER, NpcID.SALAMANDER_MOUNTAIN, 100, true),
+	SWAMP_LIZARD("Swamp lizard", ItemID.GREEN_SALAMANDER, NpcID.SALAMANDER_GREEN, 100, false),
+	ORANGE_SALAMANDER("Orange salamander", ItemID.ORANGE_SALAMANDER, NpcID.SALAMANDER_ORANGE, 100, false),
+	RED_SALAMANDER("Red salamander", ItemID.RED_SALAMANDER, NpcID.SALAMANDER_RED, 100, false),
+	BLACK_SALAMANDER("Black salamander", ItemID.BLACK_SALAMANDER, NpcID.SALAMANDER_BLACK, 100, false),
+	TECU_SALAMANDER("Tecu salamander", ItemID.MOUNTAIN_SALAMANDER, NpcID.SALAMANDER_MOUNTAIN, 100, true),
 	/** There is no immature NPC, so it is the adult drawn smaller. */
-	IMMATURE_TECU_SALAMANDER(ItemID.IMMATURE_MOUNTAIN_SALAMANDER, NpcID.SALAMANDER_MOUNTAIN, 70, false);
+	IMMATURE_TECU_SALAMANDER("Immature tecu salamander", ItemID.IMMATURE_MOUNTAIN_SALAMANDER, NpcID.SALAMANDER_MOUNTAIN, 70, false);
 
 	private static final Species[] ALL = values();
 
+	private final String name;
 	private final int itemId;
 	private final int npcId;
 	private final int sizePercent;
