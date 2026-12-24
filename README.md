@@ -1,7 +1,7 @@
 # Be Free
 
-When you release a lizard or salamander, this plugin gives it a life of its own. It appears at your feet, wanders off
-and stays in the world for good. You might meet it again on the other side of Gielinor.
+When you release a lizard, a butterfly, a letvek or a clockwork toy, this plugin gives it a life of its own. It wanders off and
+stays in the world for good. You might meet it again on the other side of Gielinor.
 
 Only you can see your creatures. They are drawn by RuneLite, and nothing is sent to the game.
 
@@ -9,11 +9,21 @@ Only you can see your creatures. They are drawn by RuneLite, and nothing is sent
 
 Right-click one in your inventory and choose **Release**. These can be set free:
 
-- Swamp lizards
-- Orange, red and black salamanders
-- Tecu salamanders, immature and fully grown
+- **Lizards:** swamp lizards, orange, red and black salamanders, and tecu salamanders, immature and fully grown
+- **Butterflies and moths:** ruby harvests, sapphire glacialises, snowy knights, black warlocks, and sunlight and
+  moonlight moths
+- **Letveks:** the ones that creep into your bucket while you collect sap in Vampyrium
+- **Clockwork toys:** toy soldiers, toy dolls and toy mice, once you have wound them up
 
-Releasing a creature uses up the item, just as it does without this plugin.
+Releasing something works just as it does without this plugin, and uses up the item.
+
+A butterfly or moth you catch without a jar is let go at once in the game, so it is set free as soon as you
+have finished catching it. It takes no notice of you until it has got a couple of tiles away.
+
+A letvek is also set free if you feed it a bucket of sap. Letveks set free in Vampyrium stay in Vampyrium.
+
+In the game a clockwork toy runs about for a while, and you can catch it again. If you don't, it comes to life where it
+stopped, and never winds down again. Toy cats are not set free, as a released one follows you and is still yours.
 
 ## Where they go
 
@@ -24,9 +34,9 @@ Each of your game accounts has its own creatures. They are saved, and are still 
 
 ## Telling them apart
 
-Creatures you have set free can't be caught in traps. You can tell them from the game's own lizards in two ways:
+Creatures you have set free can't be caught. You can tell them from the game's own in two ways:
 
-- **Colour:** each kind is a slightly different shade from the game's.
+- **Colour:** each lizard, butterfly and letvek is a slightly different shade from the game's. Toys keep their own colours.
 - **Name:** each one is given a random name when you release it, shown above its head.
 
 You can turn either of these off.
@@ -39,17 +49,20 @@ opens with its picture and its life so far:
 - what type it is, and its temperament
 - how long it has been free, and where you released it
 - how far it has walked, and how many doors, stairs and other obstacles it has crossed
-- how many traps it has dodged
+- how many traps or nets it has dodged
 - how often it has run from you, if it is scared, or visited you, if it is friendly
 
 The creature has a white outline while its window is open. Drag the window to move it; it remembers where you left it.
 Close it with the cross in the corner, or by choosing **Close info** on the creature. It also closes when the creature
 leaves your surroundings.
 
-## Traps
+## Traps and nets
 
-These creatures have been caught before. If one notices a net trap that is set, yours or anyone's, it may creep up for a
-look, remember what happened last time, squeak and run for it.
+These creatures have been caught before, and they remember.
+
+- **Lizards:** if one notices a net trap that is set, yours or anyone's, it may creep up for a look, remember what
+  happened last time, squeak and run for it.
+- **Butterflies and moths:** if you are holding a butterfly net, they keep well away from you, even the friendly ones.
 
 ## Temperaments
 
@@ -63,12 +76,15 @@ Each creature has a temperament, chosen at random when you release it and kept f
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Maximum creatures | 50 | How many can be free at once, from 1 to 200. At the limit, releasing another makes the oldest leave. |
+| Maximum lizards | 50 | How many can be free at once, up to 200. At the limit, releasing another makes the oldest leave. 0 stops any more being set free. |
+| Maximum butterflies | 30 | The same for butterflies and moths, up to 100. |
+| Maximum letveks | 20 | The same for letveks, up to 100. |
+| Maximum toys | 20 | The same for clockwork toys, up to 100. |
 | Different colours | On | Free creatures are a slightly different colour from the game's own. |
 | Show names | On | Shows each free creature's name above its head. |
 | Name colour | Yellow | The colour of the names. |
 | Left-click for info | On | Left-clicking a free creature shows its info, where there is nothing else to click. Right-clicking always offers it. |
-| Trap noises | On | Creatures squeak when they recognise a trap. The game's area sound volume sets how loud. |
+| Trap noises | On | Lizards squeak when they recognise a trap. The game's area sound volume sets how loud. |
 
 ## Using it with Realistic Hunter Releasing
 

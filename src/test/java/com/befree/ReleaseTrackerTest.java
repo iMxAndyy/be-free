@@ -29,6 +29,7 @@ import java.util.Collections;
 import net.runelite.api.gameval.ItemID;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 public class ReleaseTrackerTest
 {
@@ -117,5 +118,32 @@ public class ReleaseTrackerTest
 			assertEquals(species, Species.forItem(species.getItemId()));
 			assertEquals(species, Species.forName(species.name()));
 		}
+	}
+
+	@Test
+	public void butterfliesCaughtWithoutAJarAreSetFree()
+	{
+		assertEquals(Species.RUBY_HARVEST,
+			ReleaseTracker.caughtAndReleased("You catch and release the ruby harvest butterfly."));
+		assertEquals(Species.MOONLIGHT_MOTH, ReleaseTracker.caughtAndReleased("You catch and release the moonlight moth."));
+		assertEquals(Species.SUNLIGHT_MOTH, ReleaseTracker.caughtAndReleased("You catch and release the Sunlight Moth."));
+		assertNull(ReleaseTracker.caughtAndReleased("You catch the ruby harvest butterfly."));
+		assertNull(ReleaseTracker.caughtAndReleased("You catch and release the swamp lizard."));
+	}
+
+	@Test
+	public void letveksGoWhenShooedOrFed()
+	{
+		held = 1;
+		click("Release", ItemID.LETVEK_IN_A_BUCKET, 1);
+		assertEquals(1, changed(0, 2));
+
+		held = 1;
+		click("Use", ItemID.LETVEK_IN_A_BUCKET, 10);
+		assertEquals("After the game asks", 1, changed(0, 30));
+
+		held = 1;
+		click("Use", LIZARD, 40);
+		assertEquals("Only letveks", 0, changed(0, 41));
 	}
 }

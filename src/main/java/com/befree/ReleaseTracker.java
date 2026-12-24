@@ -30,6 +30,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntUnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Works out when a creature has really been released: its Release option was clicked, and then it
@@ -37,8 +39,11 @@ import java.util.function.IntUnaryOperator;
  */
 class ReleaseTracker
 {
-	private static final String RELEASE = "Release";
 	private static final String DEPOSIT = "Deposit";
+
+	/** What the game says when a butterfly is caught with no jar to keep it in. */
+	private static final Pattern CAUGHT_AND_RELEASED =
+		Pattern.compile("You catch and release the (.+?)(?: butterfly)?\\.", Pattern.CASE_INSENSITIVE);
 
 	/** How long after a click the item can still leave, in ticks. */
 	private static final int WAIT_TICKS = 10;
@@ -51,6 +56,23 @@ class ReleaseTracker
 		private int clicks;
 		private int held;
 		private int expires;
+	}
+
+	/** @return the butterfly or moth this game message says was let straight go, or null if it is about something else */
+	static Species caughtAndReleased(String message)
+	{
+		Matcher matcher = CAUGHT_AND_RELEASED.matcher(message);
+		if (matcher.matches())
+		{
+			for (Species species : Species.values())
+			{
+				if (species.getKind() == Kind.BUTTERFLY && species.getName().equalsIgnoreCase(matcher.group(1)))
+				{
+					return species;
+				}
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -73,7 +95,7 @@ class ReleaseTracker
 		{
 			return;
 		}
-		if (!option.startsWith(RELEASE))
+		if (!species.isFreedBy(option))
 		{
 			// Dropping or wielding it instead: that is not setting it free.
 			pending.remove(species);

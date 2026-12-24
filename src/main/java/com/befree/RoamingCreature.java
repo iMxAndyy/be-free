@@ -89,6 +89,9 @@ class RoamingCreature
 	/** Calls of {@link #workFree} spent spinning on the spot before backing out. */
 	private static final int EDDY_CYCLES = 3;
 
+	/** How far one just let go gets before it takes notice of the player. */
+	private static final int CLEAR_TILES = 2;
+
 	/** How near the player comes before a scared creature runs. */
 	static final int SCARE_TILES = 5;
 
@@ -109,6 +112,8 @@ class RoamingCreature
 	private static final int TRAP_RETRY_TICKS = 25;
 	private static final int NOISE_TICKS = 3;
 
+	/** Failed searches before it stops keeping its distance from others, and before it is stuck. */
+	private static final int LONELY_SEARCHES = 2;
 	private static final int STUCK_SEARCHES = 12;
 	private static final int STUCK_TICKS = 500;
 	private static final int PROGRESS_TILES = 3;
@@ -192,6 +197,9 @@ class RoamingCreature
 	/** The way off a dead end the creature is walking to, taken whatever its cooldown. */
 	private WorldTransport wayOffDeadEnd;
 
+	/** Just let go by the player, whom it takes no notice of until it has got clear. */
+	private boolean gettingClear;
+
 	/** Until this tick the creature stands and looks at the player. */
 	private int watchUntil = Integer.MIN_VALUE;
 
@@ -236,7 +244,12 @@ class RoamingCreature
 		this.fineY = startTile.getY() * TILE + TILE / 2;
 		this.orientation = orientation & 2047;
 		this.targetOrientation = this.orientation;
-		this.dwellCycles = DWELL_MIN + random.nextInt(DWELL_SPREAD);
+		this.dwellCycles = restCycles();
+	}
+
+	private int restCycles()
+	{
+		return (DWELL_MIN + random.nextInt(DWELL_SPREAD)) / species.getKind().getRestlessness();
 	}
 
 	WorldPoint currentTile()
@@ -275,7 +288,7 @@ class RoamingCreature
 		this.wayOffDeadEnd = null;
 		this.itinerary = null;
 		this.reversed = false;
-		this.dwellCycles = DWELL_MIN + random.nextInt(DWELL_SPREAD);
+		this.dwellCycles = restCycles();
 	}
 
 	/**
@@ -602,7 +615,7 @@ class RoamingCreature
 				{
 					walking = false;
 					fleeing = false;
-					dwellCycles = DWELL_MIN + random.nextInt(DWELL_SPREAD);
+					dwellCycles = restCycles();
 					return;
 				}
 			}
@@ -610,10 +623,10 @@ class RoamingCreature
 	}
 
 	/**
-	 * Lets a creature in view respond to the player and to traps, once per game tick. Path searches
+	 * Lets a creature in view respond to the player, and to traps and nets, once per game tick. Path searches
 	 * for a friendly one come out of the context's budget; the others are small, and never refused.
 	 *
-	 * @return true if it has just recognised a trap, and has something to say about it
+	 * @return true if it has just recognised a trap or net, and has something to say about it
 	 */
 	boolean react(WorldPoint player, RoamContext context)
 	{
@@ -622,13 +635,24 @@ class RoamingCreature
 			return false;
 		}
 		boolean playerHere = player != null && player.getPlane() == plane;
-		if (temperament == Temperament.SCARED && playerHere)
+		if (gettingClear)
 		{
-			fleeFrom(player, context);
+			if (playerHere && distanceTo(player) < CLEAR_TILES)
+			{
+				return false;
+			}
+			gettingClear = false;
 		}
+		boolean shunsNet = species.getKind() == Kind.BUTTERFLY && context.isNetOut();
+		boolean bolted = playerHere && (shunsNet || temperament == Temperament.SCARED) && fleeFrom(player, context);
 		if (fleeing)
 		{
 			trap = null;
+			if (bolted && shunsNet && context.getTick() >= trapAgainAt)
+			{
+				remembers(context.getTick());
+				return true;
+			}
 			return false;
 		}
 		if (trap != null || (context.getTick() >= greetingUntil && noticesTrap(context)))
@@ -642,11 +666,17 @@ class RoamingCreature
 		return false;
 	}
 
+	/** Has it take no notice of the player until it has got clear of them. */
+	void letGoGently()
+	{
+		gettingClear = true;
+	}
+
 	/** Now and then, sets off to look at a trap nearby. */
 	private boolean noticesTrap(RoamContext context)
 	{
 		int tick = context.getTick();
-		if (context.getTraps() == null || tick < trapAgainAt)
+		if (species.getKind() != Kind.LIZARD || context.getTraps() == null || tick < trapAgainAt)
 		{
 			return false;
 		}
@@ -705,10 +735,16 @@ class RoamingCreature
 		}
 		runFrom(trap, context);
 		trap = null;
+		remembers(tick);
+		return true;
+	}
+
+	/** This is how it was caught last time. */
+	private void remembers(int tick)
+	{
 		trapAgainAt = tick + TRAP_REST_TICKS + random.nextInt(TRAP_REST_TICKS);
 		noiseUntil = tick + NOISE_TICKS;
 		story.dodgedTrap();
-		return true;
 	}
 
 	/** Whether the noise it made at a trap still hangs in the air. */
@@ -717,18 +753,19 @@ class RoamingCreature
 		return tick < noiseUntil;
 	}
 
-	private void fleeFrom(WorldPoint player, RoamContext context)
+	/** @return true if it has just started to run */
+	private boolean fleeFrom(WorldPoint player, RoamContext context)
 	{
 		if (distanceTo(player) > SCARE_TILES)
 		{
-			return;
+			return false;
 		}
 		if (fleeing)
 		{
 			int[] end = path.peekLast();
 			if (end != null && WorldLayout.span(end[0] - player.getX(), end[1] - player.getY()) > SCARE_TILES)
 			{
-				return;
+				return false;
 			}
 		}
 		boolean wasFleeing = fleeing;
@@ -737,11 +774,14 @@ class RoamingCreature
 		{
 			// Cornered: it keeps its eyes on the player and waits for a gap.
 			watch(context.getTick() + LOOK_TICKS, player);
+			return false;
 		}
-		else if (!wasFleeing)
+		if (wasFleeing)
 		{
-			story.escaped();
+			return false;
 		}
+		story.escaped();
+		return true;
 	}
 
 	private void runFrom(WorldPoint threat, RoamContext context)
@@ -960,13 +1000,15 @@ class RoamingCreature
 			return;
 		}
 
+		boolean settleForCompany = failedSearches >= LONELY_SEARCHES;
 		Deque<int[]> found = context.spendSearch(WANDER_COST)
 			? context.getPathfinder().wanderPath(tileX, tileY, plane, new RoamBounds(
 				context.getCollision(),
 				plane,
 				tileX,
 				tileY,
-				(x, y) -> context.nearAnotherCreature(x, y, plane, tileX, tileY)
+				// Only a preference: in a crowd, somewhere close to another is better than nowhere.
+				(x, y) -> !settleForCompany && context.nearAnotherCreature(x, y, plane, tileX, tileY)
 			), random)
 			: new ArrayDeque<>();
 		if (!found.isEmpty())
@@ -994,7 +1036,7 @@ class RoamingCreature
 			failedSearches = 0;
 			return;
 		}
-		dwellCycles = DWELL_MIN + random.nextInt(DWELL_SPREAD);
+		dwellCycles = restCycles();
 	}
 
 	/** Heads for a transport out of a region it shares with other creatures. */
@@ -1257,7 +1299,7 @@ class RoamingCreature
 		else
 		{
 			// Searched and found no way: look again after a pause.
-			dwellCycles = DWELL_MIN + random.nextInt(DWELL_SPREAD);
+			dwellCycles = restCycles();
 		}
 		return true;
 	}

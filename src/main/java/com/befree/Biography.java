@@ -52,7 +52,11 @@ final class Biography
 			new WorldPoint(story.getReleasedX(), story.getReleasedY(), story.getReleasedPlane())) : UNKNOWN);
 		facts.put("Travelled", count(story.getTilesWalked(), "tile"));
 		facts.put("Obstacles crossed", number(story.getObstaclesCrossed()));
-		facts.put("Traps dodged", number(story.getTrapsDodged()));
+		String dodged = creature.getSpecies().getKind().getDodgedLabel();
+		if (dodged != null)
+		{
+			facts.put(dodged, number(story.getTrapsDodged()));
+		}
 		if (creature.getTemperament() == Temperament.SCARED)
 		{
 			facts.put("Ran from you", count(story.getEscapes(), "time"));

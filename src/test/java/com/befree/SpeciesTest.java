@@ -36,6 +36,10 @@ public class SpeciesTest
 	{
 		for (Species species : Species.values())
 		{
+			if (species.getKind() == Kind.TOY)
+			{
+				continue;
+			}
 			for (int colour = 0; colour < 0x10000; colour++)
 			{
 				if (JagexColor.unpackLuminance((short) colour) < 100)

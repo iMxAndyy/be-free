@@ -43,7 +43,6 @@ import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 @Singleton
 class CreatureOverlay extends Overlay
 {
-	private static final String NOISE = "Hsss!";
 	private static final Color SELECTED = Color.WHITE;
 	private static final int OUTLINE_WIDTH = 2;
 	private static final int OUTLINE_FEATHER = 2;
@@ -84,7 +83,7 @@ class CreatureOverlay extends Overlay
 			}
 			if (creature.isMakingNoise(tick))
 			{
-				drawAbove(graphics, renderer, NOISE, Color.YELLOW);
+				drawAbove(graphics, renderer, creature.getSpecies().getKind().getCry(), Color.YELLOW);
 			}
 			else if (showNames)
 			{

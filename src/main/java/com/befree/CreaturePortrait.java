@@ -40,7 +40,6 @@ import net.runelite.api.Model;
 final class CreaturePortrait
 {
 	private static final double TURN = Math.toRadians(40);
-	private static final double PITCH = Math.toRadians(25);
 	private static final int MARGIN = 6;
 	private static final int OVERSIZE = 2;
 
@@ -59,7 +58,7 @@ final class CreaturePortrait
 	}
 
 	/** @return the picture, on a clear background, or null if the model has nothing to draw */
-	static BufferedImage draw(Model model, int width, int height)
+	static BufferedImage draw(Model model, Kind kind, int width, int height)
 	{
 		int count = model.getVerticesCount();
 		if (count == 0)
@@ -69,14 +68,19 @@ final class CreaturePortrait
 		float[] x = new float[count];
 		float[] y = new float[count];
 		float[] depth = new float[count];
-		project(model, x, y, depth);
+		project(model, Math.toRadians(kind.getPicturePitch()), x, y, depth);
 
 		float left = Float.MAX_VALUE;
 		float right = -Float.MAX_VALUE;
 		float top = Float.MAX_VALUE;
 		float bottom = -Float.MAX_VALUE;
+		float[] modelY = model.getVerticesY();
 		for (int v = 0; v < count; v++)
 		{
+			if (modelY[v] > kind.getPictureFloor())
+			{
+				continue;
+			}
 			left = Math.min(left, x[v]);
 			right = Math.max(right, x[v]);
 			top = Math.min(top, y[v]);
@@ -93,7 +97,7 @@ final class CreaturePortrait
 		// Drawn large and shrunk: smoothing each face on its own would leave gaps between them.
 		BufferedImage large = new BufferedImage(width * OVERSIZE, height * OVERSIZE, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D graphics = large.createGraphics();
-		drawFaces(graphics, model, x, y, depth);
+		drawFaces(graphics, model, kind.getPictureFloor(), x, y, depth);
 		graphics.dispose();
 
 		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
@@ -105,15 +109,15 @@ final class CreaturePortrait
 	}
 
 	/** Turns and tilts the model. In a model y runs downwards, as it does in a picture. */
-	private static void project(Model model, float[] x, float[] y, float[] depth)
+	private static void project(Model model, double pitch, float[] x, float[] y, float[] depth)
 	{
 		float[] modelX = model.getVerticesX();
 		float[] modelY = model.getVerticesY();
 		float[] modelZ = model.getVerticesZ();
 		float turnSin = (float) Math.sin(TURN);
 		float turnCos = (float) Math.cos(TURN);
-		float pitchSin = (float) Math.sin(PITCH);
-		float pitchCos = (float) Math.cos(PITCH);
+		float pitchSin = (float) Math.sin(pitch);
+		float pitchCos = (float) Math.cos(pitch);
 		for (int v = 0; v < x.length; v++)
 		{
 			float away = modelX[v] * turnSin + modelZ[v] * turnCos;
@@ -123,11 +127,12 @@ final class CreaturePortrait
 		}
 	}
 
-	private static void drawFaces(Graphics2D graphics, Model model, float[] x, float[] y, float[] depth)
+	private static void drawFaces(Graphics2D graphics, Model model, int floor, float[] x, float[] y, float[] depth)
 	{
 		int[] first = model.getFaceIndices1();
 		int[] second = model.getFaceIndices2();
 		int[] third = model.getFaceIndices3();
+		float[] modelY = model.getVerticesY();
 		int[] colour1 = model.getFaceColors1();
 		int[] colour2 = model.getFaceColors2();
 		int[] colour3 = model.getFaceColors3();
@@ -149,6 +154,10 @@ final class CreaturePortrait
 			int a = first[face];
 			int b = second[face];
 			int c = third[face];
+			if (Math.max(modelY[a], Math.max(modelY[b], modelY[c])) > floor)
+			{
+				continue;
+			}
 			graphics.setColor(colour3[face] == FLAT ? colour(colour1[face])
 				: mean(colour(colour1[face]), colour(colour2[face]), colour(colour3[face])));
 			graphics.fillPolygon(

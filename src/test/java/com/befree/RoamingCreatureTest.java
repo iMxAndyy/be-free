@@ -27,6 +27,7 @@ package com.befree;
 import java.lang.reflect.Proxy;
 import java.util.Deque;
 import net.runelite.api.GameObject;
+import java.util.Random;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.gameval.ObjectID;
 import org.junit.After;
@@ -201,6 +202,124 @@ public class RoamingCreatureTest
 		assertEquals(0, creature.getStory().getTrapsDodged());
 	}
 
+	@Test
+	public void everyButterflyKeepsAwayFromANet()
+	{
+		for (Temperament temperament : Temperament.values())
+		{
+			world.context.setTick(0);
+			RoamingCreature butterfly = new RoamingCreature(42L, Species.RUBY_HARVEST, temperament, START, 0,
+				new LifeStory());
+			butterfly.setTier(CreatureTier.SCENE, world.context, world.planner);
+			WorldPoint player = new WorldPoint(3224, 3218, 0);
+
+			world.context.setNetOut(true);
+			assertTrue(butterfly.react(player, world.context));
+			assertTrue(butterfly.isFleeing());
+			assertEquals(1, butterfly.getStory().getTrapsDodged());
+			for (int tick = 1; tick < 8; tick++)
+			{
+				live(butterfly, player, tick);
+			}
+			assertTrue(butterfly.currentTile().distanceTo2D(player) > RoamingCreature.SCARE_TILES);
+			assertEquals("Only says so once in a while", 1, butterfly.getStory().getTrapsDodged());
+		}
+	}
+
+	@Test
+	public void aButterflyJustLetGoGetsClearBeforeItTakesFright()
+	{
+		world.context.setNetOut(true);
+		for (Temperament temperament : Temperament.values())
+		{
+			world.context.setTick(0);
+			RoamingCreature butterfly = new RoamingCreature(42L, Species.RUBY_HARVEST, temperament, START, 0,
+				new LifeStory());
+			butterfly.setTier(CreatureTier.SCENE, world.context, world.planner);
+			butterfly.letGoGently();
+			int boltedAt = 0;
+			for (int tick = 1; tick < 100 && boltedAt == 0; tick++)
+			{
+				world.context.setSearchBudget(8);
+				live(butterfly, START, tick);
+				if (butterfly.isFleeing())
+				{
+					boltedAt = tick;
+					assertTrue(butterfly.currentTile().distanceTo2D(START) >= 2);
+				}
+			}
+			assertTrue("Remembers the net in the end", boltedAt > 1);
+		}
+	}
+
+	@Test
+	public void netsAndTrapsOnlyBotherThoseCaughtInThem()
+	{
+		setTrap(new WorldPoint(3222, 3220, 0));
+		RoamingCreature toy = new RoamingCreature(42L, Species.TOY_MOUSE, Temperament.INDIFFERENT, START, 0,
+			new LifeStory());
+		toy.setTier(CreatureTier.SCENE, world.context, world.planner);
+		world.context.setNetOut(true);
+		for (int tick = 1; tick < 200; tick++)
+		{
+			live(toy, START, tick);
+			assertFalse(toy.isFleeing());
+		}
+		assertEquals(0, toy.getStory().getTrapsDodged());
+	}
+
+	@Test
+	public void letveksRoamVampyriumWithNobodyThere()
+	{
+		WorldPoint tree = new WorldPoint(WorldMesh.VAMPYRIUM_X, WorldMesh.VAMPYRIUM_Y, 0);
+		assertTrue(world.planner.isSafe(tree.getX(), tree.getY(), 0));
+		RoamingCreature letvek = new RoamingCreature(7L, Species.LETVEK, Temperament.INDIFFERENT, tree, 0,
+			new LifeStory());
+		world.context.setTick(0);
+		letvek.setTier(CreatureTier.FAR, world.context, world.planner);
+		for (int tick = 1; tick < 5000; tick++)
+		{
+			world.context.setTick(tick);
+			letvek.advanceFar(world.context, world.planner);
+			WorldPoint at = letvek.currentTile();
+			assertFalse("Stuck at " + at, letvek.isStuck(tick));
+			assertTrue("Still in Vampyrium: " + at, at.getY() > 7600 && at.getY() < 8000);
+		}
+		assertTrue(letvek.getStory().getTilesWalked() > 100);
+
+		WorldPoint moved = world.planner.pickScatterTile(new WorldPoint(2641, 7876, 0), null, new Random(1));
+		assertTrue("Never carried off to the mainland", WorldMesh.isVampyrium(moved.getX(), moved.getY()));
+	}
+
+	@Test
+	public void aCrowdDoesNotLeaveItStranded()
+	{
+		TileMap crowd = new TileMap(4096);
+		for (int x = -30; x <= 30; x++)
+		{
+			for (int y = -30; y <= 30; y++)
+			{
+				crowd.addTo(RoamContext.tileKey(START.getX() + x, START.getY() + y, 0), 1L);
+			}
+		}
+		world.context.setOccupancy(crowd);
+		try
+		{
+			RoamingCreature creature = inView(Temperament.INDIFFERENT);
+			for (int tick = 1; tick < 100; tick++)
+			{
+				world.context.setSearchBudget(8);
+				live(creature, null, tick);
+				assertFalse("Counted as stuck, and would be carried off", creature.isStuck(tick));
+			}
+			assertTrue(creature.getStory().getTilesWalked() > 0);
+		}
+		finally
+		{
+			world.context.setOccupancy(null);
+		}
+	}
+
 	private static void setTrap(WorldPoint at)
 	{
 		GameObject object = (GameObject) Proxy.newProxyInstance(GameObject.class.getClassLoader(),
@@ -216,6 +335,8 @@ public class RoamingCreatureTest
 	public void takeTrapsAway()
 	{
 		world.context.setTraps(null);
+		world.context.setNetOut(false);
+		world.context.setSearchBudget(Integer.MAX_VALUE);
 	}
 
 	@Test

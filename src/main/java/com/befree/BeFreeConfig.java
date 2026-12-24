@@ -42,15 +42,52 @@ public interface BeFreeConfig extends Config
 	/** Where the info window was last left. Not a setting either. */
 	String WINDOW_PLACE_KEY = "infoWindowPlace";
 
-	@Range(min = 1, max = 200)
+	@Range(max = 200)
 	@ConfigItem(
 		keyName = "maximumCreatures",
-		name = "Maximum creatures",
-		description = "How many creatures can be free at once. At the limit, releasing another makes the oldest leave."
+		name = "Maximum lizards",
+		description = "How many lizards can be free at once. At the limit, releasing another makes the oldest leave. "
+			+ "0 stops any more being set free."
 	)
-	default int maximumCreatures()
+	default int maximumLizards()
 	{
 		return 50;
+	}
+
+	@Range(max = 100)
+	@ConfigItem(
+		keyName = "maximumButterflies",
+		name = "Maximum butterflies",
+		description = "How many butterflies can be free at once. At the limit, releasing another makes the oldest leave. "
+			+ "0 stops any more being set free."
+	)
+	default int maximumButterflies()
+	{
+		return 30;
+	}
+
+	@Range(max = 100)
+	@ConfigItem(
+		keyName = "maximumLetveks",
+		name = "Maximum letveks",
+		description = "How many letveks can be free at once. At the limit, releasing another makes the oldest leave. "
+			+ "0 stops any more being set free."
+	)
+	default int maximumLetveks()
+	{
+		return 20;
+	}
+
+	@Range(max = 100)
+	@ConfigItem(
+		keyName = "maximumToys",
+		name = "Maximum toys",
+		description = "How many toys can be free at once. At the limit, releasing another makes the oldest leave. "
+			+ "0 stops any more being set free."
+	)
+	default int maximumToys()
+	{
+		return 20;
 	}
 
 	@ConfigItem(
@@ -98,7 +135,7 @@ public interface BeFreeConfig extends Config
 	@ConfigItem(
 		keyName = "trapNoises",
 		name = "Trap noises",
-		description = "Creatures squeak when they recognise a trap, at your area sound volume"
+		description = "Lizards squeak when they recognise a trap, at your area sound volume"
 	)
 	default boolean trapNoises()
 	{

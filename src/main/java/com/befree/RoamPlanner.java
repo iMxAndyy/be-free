@@ -178,6 +178,11 @@ class RoamPlanner
 
 		List<WorldPoint> pool = !empty.isEmpty() ? empty : leastCrowded;
 		WorldPoint chosen = pool.isEmpty() ? snapToMesh(fallback) : pool.get(random.nextInt(pool.size()));
+		if (fallback != null && WorldMesh.isVampyrium(fallback.getX(), fallback.getY()))
+		{
+			// It stays in the land it was let go in.
+			chosen = new WorldPoint(WorldMesh.VAMPYRIUM_X, WorldMesh.VAMPYRIUM_Y, 0);
+		}
 
 		// Offset a few walkable tiles in the same region and connected component so creatures never land on the exact hub tile.
 		int chosenRegion = chosen.getRegionID();

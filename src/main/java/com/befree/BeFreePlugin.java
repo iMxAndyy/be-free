@@ -28,6 +28,7 @@ package com.befree;
 import com.google.inject.Provides;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -37,25 +38,31 @@ import javax.inject.Inject;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Model;
+import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.BeforeRender;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameObjectDespawned;
 import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.WallObjectDespawned;
 import net.runelite.api.events.WallObjectSpawned;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.SoundEffectID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
@@ -67,6 +74,7 @@ import net.runelite.client.input.MouseManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.Text;
 
 /**
  * Gives the lizards and salamanders the player releases a life of their own: each one stays in the
@@ -78,8 +86,8 @@ import net.runelite.client.ui.overlay.OverlayManager;
 @Slf4j
 @PluginDescriptor(
 	name = "Be Free",
-	description = "Lizards and salamanders you release stay in the world and roam free",
-	tags = {"hunter", "lizard", "salamander", "release", "roam", "cosmetic", "npc"}
+	description = "Lizards, butterflies, letveks and clockwork toys you release stay in the world and roam free",
+	tags = {"hunter", "lizard", "salamander", "butterfly", "moth", "letvek", "toy", "release", "roam", "cosmetic", "npc"}
 )
 public class BeFreePlugin extends Plugin
 {
@@ -95,6 +103,11 @@ public class BeFreePlugin extends Plugin
 	/** Path search cost allowed per frame, and per tick for friendly and stuck creatures. */
 	private static final int SEARCH_BUDGET_PER_FRAME = 8;
 	private static final int SEARCH_BUDGET_PER_TICK = 8;
+
+	private static final String CATCH = "Catch";
+
+	/** The game stops showing NPCs not far beyond this. */
+	private static final int NPC_VIEW_TILES = 13;
 
 	/** How far away a creature can be heard. */
 	private static final int NOISE_RANGE_TILES = 10;
@@ -176,6 +189,8 @@ public class BeFreePlugin extends Plugin
 	private final List<CreatureStore.SavedCreature> unknownCreatures = new ArrayList<>();
 
 	private final ReleaseTracker releases = new ReleaseTracker();
+	private final ToyTracker toys = new ToyTracker();
+	private final CatchTracker catches = new CatchTracker();
 	private final TileMap occupancy = new TileMap(64);
 	private final Random random = new Random();
 
@@ -200,6 +215,9 @@ public class BeFreePlugin extends Plugin
 	private int lastGameCycle = -1;
 	private int lastTick = -1;
 	private int lastNoise;
+
+	/** The last butterfly the player set about catching. */
+	private int lastCatchIndex = CatchTracker.UNKNOWN;
 	private int saveAt = -1;
 	private int ticksSinceSave;
 	private int ticksSinceCensus;
@@ -282,6 +300,7 @@ public class BeFreePlugin extends Plugin
 		{
 			return;
 		}
+		setFree(toys.takeAll());
 		saveCreatures();
 		clearCreatures();
 		running = false;
@@ -290,6 +309,7 @@ public class BeFreePlugin extends Plugin
 		overlayManager.remove(infoWindow);
 		traps.clear();
 		releases.clear();
+		catches.clear();
 		occupancy.clear();
 		collisionMap.clear();
 		modelFactory.clear();
@@ -330,6 +350,11 @@ public class BeFreePlugin extends Plugin
 	{
 		if (running)
 		{
+			NPC npc = event.getMenuEntry().getNpc();
+			if (npc != null && CATCH.equals(event.getMenuOption()))
+			{
+				lastCatchIndex = npc.getIndex();
+			}
 			releases.clicked(event.getMenuOption(), event.getItemId(), this::countHeld, client.getTickCount());
 		}
 	}
@@ -343,8 +368,16 @@ public class BeFreePlugin extends Plugin
 		}
 		for (Species species : releases.inventoryChanged(event.getItemContainer()::count, client.getTickCount()))
 		{
-			setFree(species);
+			if (species.getKind() == Kind.TOY && client.getLocalPlayer() != null)
+			{
+				toys.released(species, client.getLocalPlayer().getWorldLocation(), client.getTickCount());
+			}
+			else
+			{
+				setFree(species, playerTile());
+			}
 		}
+		toys.inventoryChanged(event.getItemContainer()::count, client.getTickCount());
 	}
 
 	private int countHeld(int itemId)
@@ -353,28 +386,26 @@ public class BeFreePlugin extends Plugin
 		return inventory == null ? 0 : inventory.count(itemId);
 	}
 
-	private void setFree(Species species)
+	private void setFree(List<ToyTracker.Freed> freed)
+	{
+		for (ToyTracker.Freed toy : freed)
+		{
+			setFree(toy.getSpecies(), toy.getTile());
+		}
+	}
+
+	/** @param here where it was let go, or null if that is not a place in the world */
+	private void setFree(Species species, WorldPoint here)
 	{
 		loadAccount();
-		Player player = client.getLocalPlayer();
-		if (account == null || player == null)
+		int most = maximum(species.getKind());
+		if (account == null || most == 0)
 		{
-			log.debug("{} was released with nobody logged in", species);
+			log.debug("{} was released with nobody logged in, or with its kind turned off", species);
 			return;
 		}
+		makeRoom(species.getKind(), most);
 
-		while (creatures.size() >= config.maximumCreatures())
-		{
-			RoamingCreature oldest = creatures.remove(0);
-			detachRenderer(oldest);
-			if (oldest == selected)
-			{
-				select(null);
-			}
-			log.debug("The oldest creature, {} {}, left to make room", oldest.getSpecies(), oldest.getId());
-		}
-
-		WorldPoint here = playerTile();
 		WorldPoint tile = here == null ? null : planner.snapToMesh(here);
 		if (tile == null || !planner.isSafe(tile.getX(), tile.getY(), tile.getPlane()))
 		{
@@ -382,14 +413,20 @@ public class BeFreePlugin extends Plugin
 			census.recount(creatures);
 			tile = planner.pickScatterTile(here, census, random);
 		}
+		Player player = client.getLocalPlayer();
 		LifeStory story = new LifeStory();
 		story.setReleasedAt(System.currentTimeMillis());
 		story.setReleasedX(tile.getX());
 		story.setReleasedY(tile.getY());
 		story.setReleasedPlane(tile.getPlane());
 		RoamingCreature creature = new RoamingCreature(
-			random.nextLong(), species, Temperament.pick(random), tile, player.getCurrentOrientation(), story);
+			random.nextLong(), species, Temperament.pick(random), tile,
+			player == null ? 0 : player.getCurrentOrientation(), story);
 		creature.setName(pickName());
+		if (species.getKind() == Kind.BUTTERFLY)
+		{
+			creature.letGoGently();
+		}
 		creatures.add(creature);
 		saveAt = client.getTickCount() + SAVE_SOON_TICKS;
 		log.debug("Released {} {}, {}, at {}; {} now free",
@@ -442,9 +479,12 @@ public class BeFreePlugin extends Plugin
 				break;
 			case LOGIN_SCREEN:
 			case HOPPING:
+				// Whatever toys were still running about have wound down by the next login.
+				setFree(toys.takeAll());
 				saveCreatures();
 				detachAllRenderers();
 				releases.clear();
+		catches.clear();
 				abilities.forgetQuests();
 				planner.forgetWaysBack();
 				lastGameCycle = -1;
@@ -480,6 +520,8 @@ public class BeFreePlugin extends Plugin
 			}
 			roamContext.timelineReset();
 			releases.clear();
+		catches.clear();
+			toys.clear();
 			if (saveAt >= 0)
 			{
 				saveAt = tick;
@@ -494,6 +536,12 @@ public class BeFreePlugin extends Plugin
 			ticksSinceCensus = 0;
 			census.recount(creatures);
 		}
+
+		setFree(toys.takeFreed(tick));
+		finishCatches(tick);
+		ItemContainer worn = client.getItemContainer(InventoryID.WORN);
+		roamContext.setNetOut(worn != null
+			&& (worn.contains(ItemID.HUNTING_BUTTERFLY_NET) || worn.contains(ItemID.II_MAGIC_BUTTERFLY_NET)));
 
 		int plansLeft = FAR_PLANS_PER_TICK;
 		WorldPoint player = playerTile();
@@ -524,12 +572,67 @@ public class BeFreePlugin extends Plugin
 		}
 	}
 
+	/** Butterflies caught without a jar are never in the inventory: only a message tells of them. */
+	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		// Only the game's own messages, and not a player saying the same.
+		if (!running || event.getType() != ChatMessageType.SPAM && event.getType() != ChatMessageType.GAMEMESSAGE)
+		{
+			return;
+		}
+		Species species = ReleaseTracker.caughtAndReleased(Text.removeTags(event.getMessage()));
+		if (species != null)
+		{
+			catches.caught(species, lastCatchIndex, client.getTickCount());
+			lastCatchIndex = CatchTracker.UNKNOWN;
+		}
+	}
+
+	private void finishCatches(int tick)
+	{
+		Player player = client.getLocalPlayer();
+		WorldView view = client.getTopLevelWorldView();
+		if (player == null || view == null)
+		{
+			return;
+		}
+		for (Species species : catches.takeFinished(tick, player.getAnimation() != -1,
+			index -> view.npcs().byIndex(index) != null))
+		{
+			setFree(species, playerTile());
+		}
+	}
+
+	@Subscribe
+	public void onNpcSpawned(NpcSpawned event)
+	{
+		if (running)
+		{
+			NPC npc = event.getNpc();
+			toys.spawned(npc.getIndex(), npc.getId(), npc.getWorldLocation(), client.getTickCount());
+		}
+	}
+
+	@Subscribe
+	public void onNpcDespawned(NpcDespawned event)
+	{
+		if (running)
+		{
+			NPC npc = event.getNpc();
+			Player player = client.getLocalPlayer();
+			boolean inView = player != null
+				&& player.getWorldLocation().distanceTo(npc.getWorldLocation()) < NPC_VIEW_TILES;
+			toys.despawned(npc.getIndex(), npc.getWorldLocation(), inView, client.getTickCount());
+		}
+	}
+
 	/** The squeak of being caught in a net, as it remembers. One at a time, however many are scared. */
 	private void makeNoise(RoamingCreature creature, int tick)
 	{
-		log.debug("Creature {} recognised a trap at {}", creature.getId(), creature.currentTile());
+		log.debug("Creature {} recognised a trap or net at {}", creature.getId(), creature.currentTile());
 		WorldView view = client.getTopLevelWorldView();
-		if (config.trapNoises() && view != null && tick != lastNoise)
+		if (config.trapNoises() && creature.getSpecies().getKind() == Kind.LIZARD && view != null && tick != lastNoise)
 		{
 			lastNoise = tick;
 			WorldPoint at = creature.currentTile();
@@ -568,7 +671,8 @@ public class BeFreePlugin extends Plugin
 	{
 		selected = creature;
 		infoWindow.setPicture(creature == null || creature.getRenderer() == null ? null
-			: CreaturePortrait.draw(creature.getRenderer().getModel(), InfoWindow.PICTURE_WIDTH, InfoWindow.PICTURE_HEIGHT));
+			: CreaturePortrait.draw(creature.getRenderer().getModel(), creature.getSpecies().getKind(),
+				InfoWindow.PICTURE_WIDTH, InfoWindow.PICTURE_HEIGHT));
 		updateInfo();
 	}
 
@@ -774,6 +878,46 @@ public class BeFreePlugin extends Plugin
 		for (RoamingCreature creature : creatures)
 		{
 			detachRenderer(creature);
+		}
+	}
+
+	private int maximum(Kind kind)
+	{
+		switch (kind)
+		{
+			case BUTTERFLY:
+				return config.maximumButterflies();
+			case LETVEK:
+				return config.maximumLetveks();
+			case TOY:
+				return config.maximumToys();
+			default:
+				return config.maximumLizards();
+		}
+	}
+
+	/** Has the oldest of a kind leave until there is room for one more. Other kinds are not affected. */
+	private void makeRoom(Kind kind, int most)
+	{
+		int over = 1 - most;
+		for (RoamingCreature creature : creatures)
+		{
+			over += creature.getSpecies().getKind() == kind ? 1 : 0;
+		}
+		for (Iterator<RoamingCreature> oldest = creatures.iterator(); over > 0 && oldest.hasNext(); )
+		{
+			RoamingCreature creature = oldest.next();
+			if (creature.getSpecies().getKind() == kind)
+			{
+				oldest.remove();
+				detachRenderer(creature);
+				if (creature == selected)
+				{
+					select(null);
+				}
+				over--;
+				log.debug("The oldest, {} {}, left to make room", creature.getSpecies(), creature.getId());
+			}
 		}
 	}
 

@@ -67,6 +67,10 @@ final class RoamContext
 	@Setter
 	private TrapWatcher traps;
 
+	/** Whether the player is holding a butterfly net. */
+	@Setter
+	private boolean netOut;
+
 	@Setter
 	private int tick;
 

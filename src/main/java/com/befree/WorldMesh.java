@@ -103,6 +103,10 @@ class WorldMesh
 	private final boolean[] landComponents = new boolean[1 << 16];
 	private int admittedFloors;
 
+	/** By the engorged bloodwood tree, on the main floor of Vampyrium. */
+	static final int VAMPYRIUM_X = 2696;
+	static final int VAMPYRIUM_Y = 7829;
+
 	private final Map<Integer, List<Integer>> transportLeads = new HashMap<>();
 	private final Set<Integer> transportTouched = new HashSet<>();
 	private final Map<Integer, List<Integer>> leadsTo = new HashMap<>();
@@ -331,6 +335,12 @@ class WorldMesh
 		fromHome = reached;
 	}
 
+	/** Vampyrium is stored among the caves, but has nothing above it and no way out on the map. */
+	static boolean isVampyrium(int x, int y)
+	{
+		return x >= 2368 && x < 2816 && y >= 7680 && y < 7936;
+	}
+
 	void admitTransportEnds(List<WorldTransport> transports)
 	{
 		Arrays.fill(landComponents, false);
@@ -365,6 +375,8 @@ class WorldMesh
 			admit(t.getFromX(), t.getFromY(), t.getFromPlane());
 			admit(t.getToX(), t.getToY(), t.getToPlane());
 		}
+		// No transport on the map leads there, but it is where letveks live.
+		admit(VAMPYRIUM_X, VAMPYRIUM_Y, 0);
 		composeLinks();
 	}
 

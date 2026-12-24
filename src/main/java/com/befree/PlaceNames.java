@@ -124,6 +124,10 @@ class PlaceNames
 		}
 
 		String upstairs = at.getPlane() > 0 ? ", upstairs" : "";
+		if (WorldMesh.isVampyrium(at.getX(), at.getY()))
+		{
+			return "Vampyrium" + upstairs;
+		}
 		if (WorldLayout.isCave(at.getY()))
 		{
 			int above = WorldLayout.groundAbove(at.getY());

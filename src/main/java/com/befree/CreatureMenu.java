@@ -41,9 +41,6 @@ class CreatureMenu
 {
 	private static final String TARGET_COLOUR = "<col=ffff00>";
 
-	/** How many tiles across to look around a creature before the slower, exact check. */
-	private static final int ROUGH_TILES = 3;
-
 	/** Just above Cancel, and the very top, which is also what a left click does. */
 	private static final int BOTTOM = 1;
 	private static final int TOP = -1;
@@ -77,7 +74,7 @@ class CreatureMenu
 		for (RoamingCreature creature : creatures)
 		{
 			FakeCreature renderer = creature.getRenderer();
-			if (renderer == null || !isUnder(renderer, mouse))
+			if (renderer == null || !isUnder(creature, mouse))
 			{
 				continue;
 			}
@@ -90,9 +87,12 @@ class CreatureMenu
 		}
 	}
 
-	private boolean isUnder(FakeCreature renderer, Point mouse)
+	/** Looks roughly around the creature first, before the slower, exact check. */
+	private boolean isUnder(RoamingCreature creature, Point mouse)
 	{
-		Polygon around = Perspective.getCanvasTileAreaPoly(client, renderer.getLocation(), ROUGH_TILES);
+		FakeCreature renderer = creature.getRenderer();
+		Polygon around = Perspective.getCanvasTileAreaPoly(client, renderer.getLocation(),
+			creature.getSpecies().getKind().getMouseTiles());
 		return around != null && around.getBounds().contains(mouse.getX(), mouse.getY())
 			&& renderer.isUnder(mouse.getX(), mouse.getY());
 	}
